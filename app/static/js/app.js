@@ -1,5 +1,4 @@
 ﻿"use strict";
-
 // ---- Service worker (PWA) ----
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/static/sw.js");
@@ -44,10 +43,10 @@ function cabecalhoAuth() {
   };
 }
 
-// ---- Estado global do chat aberto (uma tela por pagina) ----
-let chamadoAbertoId = null;   // tela do usuario
-let chamadoAdminId = null;    // painel do admin
-let chatAssinatura = "";      // conteudo atual do chat, para so re-renderizar se mudar
+// ---- Estado global do chat aberto (uma tela por página) ----
+let chamadoAbertoId = null; // tela do usuário
+let chamadoAdminId = null; // painel do admin
+let chatAssinatura = ""; // conteúdo atual do chat, para só re-renderizar se mudar
 
 // ---- Navegação centralizada: mostra UMA seção e esconde todas as outras ----
 function mostrarSecao(secaoAlvo) {
@@ -83,7 +82,7 @@ function renderizarMensagensEm(containerId, mensagens) {
     const div = document.createElement("div");
     div.className = "mensagem";
     const autor = document.createElement("strong");
-    autor.textContent = m.autor_nome || "Usuario " + m.autor_id;
+    autor.textContent = m.autor_nome || "Usuário " + m.autor_id;
     div.appendChild(autor);
     div.appendChild(document.createTextNode(" — " + m.mensagem));
     divMsgs.appendChild(div);
@@ -105,8 +104,8 @@ function renderizarEventosEm(containerId, eventos) {
 }
 
 // ---- Bloqueio de mensagens em chamados resolvidos ----
-// Esconde o formulario de mensagem e mostra o aviso quando o chamado
-// esta "resolvido"; faz o contrario quando ele e reaberto.
+// Esconde o formulário de mensagem e mostra o aviso quando o chamado
+// está "resolvido"; faz o contrário quando ele é reaberto.
 function aplicarBloqueioResolvido(status, formId, avisoId) {
   const resolvido = status === "resolvido";
   const form = document.getElementById(formId);
@@ -158,20 +157,19 @@ async function atualizarChatAberto() {
       dados.eventos,
       dados.chamado.status,
     ]);
-    if (assinatura === chatAssinatura) return; // nada mudou; nao pisca a tela
+    if (assinatura === chatAssinatura) return; // nada mudou; não pisca a tela
     chatAssinatura = assinatura;
     renderizarMensagensEm(ctx.msgsId, dados.mensagens);
     renderizarEventosEm(ctx.eventosId, dados.eventos);
     aplicarBloqueioResolvido(dados.chamado.status, ctx.formId, ctx.avisoId);
   } catch (erro) {
-    // sem conexao agora; tenta de novo no proximo ciclo
+    // sem conexão agora; tenta de novo no próximo ciclo
   }
 }
-
 setInterval(atualizarChatAberto, 5000);
 
 // ---- Política de senha (mesmas regras validadas no backend,
-//      em app/core/seguranca.py -> validar_nova_senha) ----
+// em app/core/seguranca.py -> validar_nova_senha) ----
 function temSequenciaDeDigitos(valor) {
   for (let i = 0; i < valor.length - 2; i++) {
     const a = valor.charCodeAt(i);
@@ -234,7 +232,7 @@ if (formLogin) {
       });
       const dados = await resposta.json();
       if (!resposta.ok) {
-        mostrarMsg(dados.detail || "Nao foi possivel entrar.", "erro");
+        mostrarMsg(dados.detail || "Não foi possível entrar.", "erro");
         return;
       }
       salvarSessao(dados, matricula);
@@ -246,7 +244,7 @@ if (formLogin) {
           : "/static/chamados.html";
       }
     } catch (erro) {
-      mostrarMsg("Falha de conexao com o servidor.", "erro");
+      mostrarMsg("Falha de conexão com o servidor.", "erro");
     }
   });
 }
@@ -255,7 +253,6 @@ if (formLogin) {
 const btnMostrarSolicitacao = document.getElementById("btn-mostrar-solicitacao");
 const btnVoltarLogin = document.getElementById("btn-voltar-login");
 const formSolicitacao = document.getElementById("form-solicitacao");
-
 if (btnMostrarSolicitacao && formLogin && formSolicitacao) {
   btnMostrarSolicitacao.addEventListener("click", () => {
     formLogin.classList.add("oculto");
@@ -286,16 +283,16 @@ if (formSolicitacao) {
       });
       const dados = await resposta.json();
       if (!resposta.ok) {
-        msgSol.textContent = dados.detail || "Nao foi possivel enviar a solicitacao.";
+        msgSol.textContent = dados.detail || "Não foi possível enviar a solicitação.";
         msgSol.className = "msg erro";
         return;
       }
       msgSol.textContent =
-        "Solicitacao enviada! Aguarde a aprovacao do administrador e faca login com a senha inicial.";
+        "Solicitação enviada! Aguarde a aprovação do administrador e faça login com a senha inicial.";
       msgSol.className = "msg ok";
       formSolicitacao.reset();
     } catch (erro) {
-      msgSol.textContent = "Falha de conexao com o servidor.";
+      msgSol.textContent = "Falha de conexão com o servidor.";
       msgSol.className = "msg erro";
     }
   });
@@ -308,22 +305,21 @@ if (formTroca && campoNovaSenha) {
   if (!localStorage.getItem("token")) {
     window.location.href = "/static/index.html";
   }
-  // Marca as regras ao vivo enquanto o usuario digita
+  // Marca as regras ao vivo enquanto o usuário digita
   campoNovaSenha.addEventListener("input", () => {
     senhaAtendeRegras(campoNovaSenha.value);
   });
   senhaAtendeRegras(campoNovaSenha.value);
-
   formTroca.addEventListener("submit", async (evento) => {
     evento.preventDefault();
     const nova = campoNovaSenha.value;
     const confirma = document.getElementById("confirma-senha").value;
     if (!senhaAtendeRegras(nova)) {
-      mostrarMsg("A senha nao atende as regras destacadas acima.", "erro");
+      mostrarMsg("A senha não atende às regras destacadas acima.", "erro");
       return;
     }
     if (nova !== confirma) {
-      mostrarMsg("As senhas nao coincidem.", "erro");
+      mostrarMsg("As senhas não coincidem.", "erro");
       return;
     }
     try {
@@ -337,14 +333,14 @@ if (formTroca && campoNovaSenha) {
       });
       const dados = await resposta.json();
       if (!resposta.ok) {
-        mostrarMsg(dados.detail || "Nao foi possivel trocar a senha.", "erro");
+        mostrarMsg(dados.detail || "Não foi possível trocar a senha.", "erro");
         return;
       }
       esquecerSessao();
-      mostrarMsg(dados.mensagem || "Senha alterada. Faca login novamente.", "ok");
+      mostrarMsg(dados.mensagem || "Senha alterada. Faça login novamente.", "ok");
       setTimeout(() => (window.location.href = "/static/index.html"), 2000);
     } catch (erro) {
-      mostrarMsg("Falha de conexao com o servidor.", "erro");
+      mostrarMsg("Falha de conexão com o servidor.", "erro");
     }
   });
 }
@@ -396,7 +392,7 @@ if (formNovo) {
       });
       const dados = await resposta.json();
       if (!resposta.ok) {
-        msgNovo.textContent = dados.detail || "Nao foi possivel abrir o chamado.";
+        msgNovo.textContent = dados.detail || "Não foi possível abrir o chamado.";
         msgNovo.className = "msg erro";
         return;
       }
@@ -405,7 +401,7 @@ if (formNovo) {
       formNovo.reset();
       carregarMeusChamados();
     } catch (erro) {
-      msgNovo.textContent = "Falha de conexao com o servidor.";
+      msgNovo.textContent = "Falha de conexão com o servidor.";
       msgNovo.className = "msg erro";
     }
   });
@@ -442,11 +438,14 @@ function renderizarChamados(container, itens, vazio, funcaoAbrir) {
   container.innerHTML = itens
     .map(
       (c) => `
-      <article class="chamado" data-id="${c.id}">
-        <h3>#${c.id} — ${esc(c.titulo)}</h3>
-        <p class="meta">${esc(c.categoria)}${c.unidade_nome ? " · " + esc(c.unidade_nome) : ""} · aberto em ${new Date(c.criado_em).toLocaleString("pt-BR")}</p>
-        <span class="selo ${esc(c.status)}">${esc(c.status)}</span>
-      </article>`
+        <div class="chamado" data-id="${c.id}">
+            <h3>#${c.id} — ${esc(c.titulo)}</h3>
+            <p class="meta">
+                ${esc(c.categoria)}${c.unidade_nome ? " · " + esc(c.unidade_nome) : ""} · aberto em ${new Date(c.criado_em).toLocaleString("pt-BR")}
+            </p>
+            <span class="selo ${c.status}">${esc(c.status)}</span>
+        </div>
+        `
     )
     .join("");
   container.querySelectorAll(".chamado").forEach((el) =>
@@ -468,7 +467,7 @@ async function carregarMeusChamados() {
     renderizarChamados(
       listaChamados,
       ativos,
-      "Nenhum chamado em aberto. Abra um no formulario acima.",
+      "Nenhum chamado em aberto. Abra um no formulário acima.",
       (id) => abrirDetalhe(id)
     );
     renderizarChamados(
@@ -489,18 +488,15 @@ async function abrirDetalhe(id) {
     if (!resposta.ok) return;
     const dados = await resposta.json();
     chamadoAbertoId = id;
-
     document.getElementById("detalhe-titulo").textContent =
       "#" + dados.chamado.id + " — " + dados.chamado.titulo;
     document.getElementById("detalhe-info").textContent = infoChamado(dados.chamado);
     document.getElementById("detalhe-descricao").textContent = dados.chamado.descricao;
-
     const formStatusUsuario = document.getElementById("form-status-usuario");
     if (formStatusUsuario && localStorage.getItem("isAdmin") === "1") {
       document.getElementById("novo-status-usuario").value = dados.chamado.status;
       formStatusUsuario.classList.remove("oculto");
     }
-
     aplicarBloqueioResolvido(dados.chamado.status, "form-mensagem", "aviso-resolvido");
     chatAssinatura = JSON.stringify([
       dados.mensagens,
@@ -509,7 +505,6 @@ async function abrirDetalhe(id) {
     ]);
     renderizarMensagensEm("detalhe-mensagens", dados.mensagens);
     renderizarEventosEm("detalhe-eventos", dados.eventos);
-
     mostrarSecao(document.getElementById("secao-detalhe"));
   } catch (erro) {
     // detalhe falhou; a lista continua funcionando
@@ -545,13 +540,13 @@ if (formMensagem) {
       } else {
         const dados = await resposta.json().catch(() => ({}));
         if (msgChat) {
-          msgChat.textContent = dados.detail || "Nao foi possivel enviar a mensagem.";
+          msgChat.textContent = dados.detail || "Não foi possível enviar a mensagem.";
           msgChat.className = "msg erro";
         }
       }
     } catch (erro) {
       if (msgChat) {
-        msgChat.textContent = "Falha de conexao com o servidor.";
+        msgChat.textContent = "Falha de conexão com o servidor.";
         msgChat.className = "msg erro";
       }
     }
@@ -560,7 +555,6 @@ if (formMensagem) {
 
 // ---- Painel do admin ----
 const listaTodos = document.getElementById("lista-todos");
-
 if (listaTodos) {
   if (localStorage.getItem("token") && localStorage.getItem("isAdmin") === "1") {
     carregarTodosChamados();
@@ -623,7 +617,6 @@ async function abrirDetalheAdmin(id) {
     document.getElementById("detalhe-info-admin").textContent = infoChamado(dados.chamado);
     document.getElementById("novo-status").value = dados.chamado.status;
     document.getElementById("detalhe-descricao-admin").textContent = dados.chamado.descricao;
-
     aplicarBloqueioResolvido(dados.chamado.status, "form-mensagem-admin", "aviso-resolvido-admin");
     chatAssinatura = JSON.stringify([
       dados.mensagens,
@@ -632,7 +625,6 @@ async function abrirDetalheAdmin(id) {
     ]);
     renderizarMensagensEm("detalhe-mensagens-admin", dados.mensagens);
     renderizarEventosEm("detalhe-eventos-admin", dados.eventos);
-
     mostrarSecao(document.getElementById("secao-detalhe-admin"));
   } catch (erro) {
     // detalhe falhou; a lista continua funcionando
@@ -653,7 +645,7 @@ if (formStatus) {
       });
       const dados = await resposta.json();
       if (!resposta.ok) {
-        msgStatus.textContent = dados.detail || "Nao foi possivel alterar o status.";
+        msgStatus.textContent = dados.detail || "Não foi possível alterar o status.";
         msgStatus.className = "msg erro";
         return;
       }
@@ -663,7 +655,7 @@ if (formStatus) {
       aplicarBloqueioResolvido(dados.status, "form-mensagem-admin", "aviso-resolvido-admin");
       carregarTodosChamados();
     } catch (erro) {
-      msgStatus.textContent = "Falha de conexao com o servidor.";
+      msgStatus.textContent = "Falha de conexão com o servidor.";
       msgStatus.className = "msg erro";
     }
   });
@@ -689,13 +681,13 @@ if (formMensagemAdmin) {
       } else {
         const dados = await resposta.json().catch(() => ({}));
         if (msgChat) {
-          msgChat.textContent = dados.detail || "Nao foi possivel enviar a mensagem.";
+          msgChat.textContent = dados.detail || "Não foi possível enviar a mensagem.";
           msgChat.className = "msg erro";
         }
       }
     } catch (erro) {
       if (msgChat) {
-        msgChat.textContent = "Falha de conexao com o servidor.";
+        msgChat.textContent = "Falha de conexão com o servidor.";
         msgChat.className = "msg erro";
       }
     }
@@ -745,7 +737,7 @@ async function carregarMetricas() {
     const resposta = await fetch("/admin/metricas", { headers: cabecalhoAuth() });
     if (!resposta.ok) {
       if (abas) abas.textContent = "";
-      linhaMensagemMetricas(corpo, "Erro ao carregar metricas (HTTP " + resposta.status + ").");
+      linhaMensagemMetricas(corpo, "Erro ao carregar métricas (HTTP " + resposta.status + ").");
       return;
     }
     const linhas = await resposta.json();
@@ -754,7 +746,6 @@ async function carregarMetricas() {
       linhaMensagemMetricas(corpo, "Sem dados ainda.");
       return;
     }
-
     // agrupa por ano: { "2026": [ {mes, abertos, resolvidos}, ... ] }
     const porAno = {};
     for (const linha of linhas) {
@@ -767,7 +758,6 @@ async function carregarMetricas() {
     if (!abaAnoMetricas || !porAno[abaAnoMetricas]) {
       abaAnoMetricas = porAno[anoCorrente] ? anoCorrente : anos[0];
     }
-
     if (abas) {
       abas.textContent = "";
       for (const ano of anos) {
@@ -781,7 +771,6 @@ async function carregarMetricas() {
         abas.appendChild(btn);
       }
     }
-
     corpo.textContent = "";
     const doAno = [...porAno[abaAnoMetricas]].sort((a, b) => a.mes.localeCompare(b.mes));
     for (const linha of doAno) {
@@ -798,7 +787,7 @@ async function carregarMetricas() {
       corpo.appendChild(tr);
     }
   } catch (erro) {
-    linhaMensagemMetricas(corpo, "Falha de conexao ao carregar metricas.");
+    linhaMensagemMetricas(corpo, "Falha de conexão ao carregar métricas.");
   }
 }
 
@@ -819,7 +808,7 @@ if (formStatusUsuario) {
       });
       const dados = await resposta.json();
       if (!resposta.ok) {
-        msgStatusUsuario.textContent = dados.detail || "Nao foi possivel alterar o status.";
+        msgStatusUsuario.textContent = dados.detail || "Não foi possível alterar o status.";
         msgStatusUsuario.className = "msg erro";
         return;
       }
@@ -830,7 +819,7 @@ if (formStatusUsuario) {
       aplicarBloqueioResolvido(dados.status, "form-mensagem", "aviso-resolvido");
       carregarMeusChamados();
     } catch (erro) {
-      msgStatusUsuario.textContent = "Falha de conexao com o servidor.";
+      msgStatusUsuario.textContent = "Falha de conexão com o servidor.";
       msgStatusUsuario.className = "msg erro";
     }
   });
@@ -899,12 +888,12 @@ async function alterarUnidade(id, dados) {
     });
     const corpo = await resposta.json();
     if (!resposta.ok) {
-      alert(corpo.detail || "Nao foi possivel atualizar a unidade.");
+      alert(corpo.detail || "Não foi possível atualizar a unidade.");
       return;
     }
     carregarUnidades();
   } catch (erro) {
-    alert("Falha de conexao com o servidor.");
+    alert("Falha de conexão com o servidor.");
   }
 }
 
@@ -922,7 +911,7 @@ if (formNovaUnidade) {
       });
       const dados = await resposta.json();
       if (!resposta.ok) {
-        msgUnidade.textContent = dados.detail || "Nao foi possivel criar a unidade.";
+        msgUnidade.textContent = dados.detail || "Não foi possível criar a unidade.";
         msgUnidade.className = "msg erro";
         return;
       }
@@ -931,7 +920,7 @@ if (formNovaUnidade) {
       formNovaUnidade.reset();
       carregarUnidades();
     } catch (erro) {
-      msgUnidade.textContent = "Falha de conexao com o servidor.";
+      msgUnidade.textContent = "Falha de conexão com o servidor.";
       msgUnidade.className = "msg erro";
     }
   });
@@ -959,7 +948,7 @@ async function carregarSolicitacoes() {
     lista.textContent = "";
     if (!pendentes.length) {
       const p = document.createElement("p");
-      p.textContent = "Nenhuma solicitacao pendente.";
+      p.textContent = "Nenhuma solicitação pendente.";
       lista.appendChild(p);
       return;
     }
@@ -971,7 +960,7 @@ async function carregarSolicitacoes() {
       div.appendChild(h3);
       const meta = document.createElement("p");
       meta.className = "meta";
-      meta.textContent = "Matricula: " + s.matricula + " · Cargo: " + s.cargo;
+      meta.textContent = "Matrícula: " + s.matricula + " · Cargo: " + s.cargo;
       div.appendChild(meta);
       const acoes = document.createElement("p");
       acoes.className = "meta acoes-unidade";
@@ -989,7 +978,7 @@ async function carregarSolicitacoes() {
   } catch (erro) {
     lista.textContent = "";
     const p = document.createElement("p");
-    p.textContent = "Falha ao carregar solicitacoes.";
+    p.textContent = "Falha ao carregar solicitações.";
     lista.appendChild(p);
   }
 }
@@ -1002,13 +991,13 @@ async function revisarSolicitacao(id, acao) {
     });
     const dados = await resposta.json();
     if (!resposta.ok) {
-      alert(dados.detail || "Nao foi possivel revisar a solicitacao.");
+      alert(dados.detail || "Não foi possível revisar a solicitação.");
       return;
     }
     alert(dados.mensagem);
     carregarSolicitacoes();
   } catch (erro) {
-    alert("Falha de conexao com o servidor.");
+    alert("Falha de conexão com o servidor.");
   }
 }
 
@@ -1034,7 +1023,7 @@ async function carregarUsuarios() {
     lista.textContent = "";
     if (!usuarios.length) {
       const p = document.createElement("p");
-      p.textContent = "Nenhum usuario cadastrado ainda.";
+      p.textContent = "Nenhum usuário cadastrado ainda.";
       lista.appendChild(p);
       return;
     }
@@ -1047,7 +1036,7 @@ async function carregarUsuarios() {
       const meta = document.createElement("p");
       meta.className = "meta";
       meta.textContent =
-        "Matricula: " + u.matricula +
+        "Matrícula: " + u.matricula +
         (u.cargo ? " · " + u.cargo : "") +
         (u.is_active ? "" : " · INATIVO");
       div.appendChild(meta);
@@ -1064,7 +1053,7 @@ async function carregarUsuarios() {
       if (u.is_admin) {
         const p = document.createElement("p");
         p.className = "meta";
-        p.textContent = "Voce";
+        p.textContent = "Você";
         div.appendChild(p);
       } else {
         const acoes = document.createElement("p");
@@ -1081,6 +1070,12 @@ async function carregarUsuarios() {
         );
         acoes.appendChild(btnPromover);
         acoes.appendChild(btnPrevencaoUsuario);
+        // NOVO: botão de reset de senha (volta para a senha padrão do .env)
+        const btnResetSenha = document.createElement("button");
+        btnResetSenha.textContent = "Resetar senha";
+        btnResetSenha.addEventListener("click", () => resetarSenha(u.id, u.nome));
+        acoes.appendChild(btnResetSenha);
+        // FIM NOVO
         div.appendChild(acoes);
       }
       lista.appendChild(div);
@@ -1088,7 +1083,7 @@ async function carregarUsuarios() {
   } catch (erro) {
     lista.textContent = "";
     const p = document.createElement("p");
-    p.textContent = "Falha ao carregar usuarios.";
+    p.textContent = "Falha ao carregar usuários.";
     lista.appendChild(p);
   }
 }
@@ -1106,18 +1101,18 @@ async function definirPrevencao(id, nome, valor) {
     });
     const dados = await resposta.json();
     if (!resposta.ok) {
-      alert(dados.detail || "Nao foi possivel atualizar o perfil.");
+      alert(dados.detail || "Não foi possível atualizar o perfil.");
       return;
     }
     alert(dados.mensagem);
     carregarUsuarios();
   } catch (erro) {
-    alert("Falha de conexao com o servidor.");
+    alert("Falha de conexão com o servidor.");
   }
 }
 
 async function promoverUsuario(id, nome) {
-  if (!confirm("Tornar " + nome + " administrador? Essa pessoa podera aprovar cadastros, ver metricas e gerenciar todos os chamados.")) {
+  if (!confirm("Tornar " + nome + " administrador? Essa pessoa poderá aprovar cadastros, ver métricas e gerenciar todos os chamados.")) {
     return;
   }
   try {
@@ -1127,15 +1122,38 @@ async function promoverUsuario(id, nome) {
     });
     const dados = await resposta.json();
     if (!resposta.ok) {
-      alert(dados.detail || "Nao foi possivel promover o usuario.");
+      alert(dados.detail || "Não foi possível promover o usuário.");
       return;
     }
     alert(dados.mensagem);
     carregarUsuarios();
   } catch (erro) {
-    alert("Falha de conexao com o servidor.");
+    alert("Falha de conexão com o servidor.");
   }
 }
+
+// NOVO: reset de senha para a senha padrão + troca obrigatória no próximo login
+async function resetarSenha(id, nome) {
+  if (!confirm("Resetar a senha de " + nome + " para a senha padrão? A pessoa será obrigada a trocá-la no próximo login.")) {
+    return;
+  }
+  try {
+    const resposta = await fetch("/admin/usuarios/" + id + "/resetar-senha", {
+      method: "POST",
+      headers: cabecalhoAuth(),
+    });
+    const dados = await resposta.json();
+    if (!resposta.ok) {
+      alert(dados.detail || "Não foi possível resetar a senha.");
+      return;
+    }
+    alert(dados.mensagem);
+    carregarUsuarios();
+  } catch (erro) {
+    alert("Falha de conexão com o servidor.");
+  }
+}
+// FIM NOVO
 
 const btnUsuariosAdmin = document.getElementById("btn-usuarios-admin");
 if (btnUsuariosAdmin) {

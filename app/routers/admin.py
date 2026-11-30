@@ -1,9 +1,10 @@
-# app/routers/admin.py
 """Rotas administrativas: configuração (chave -> valor), gestão de usuários e métricas."""
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import Integer, cast, func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import configuracoes
+from app.core.seguranca import hash_senha
 from app.crud.configuracao import definir_valor, listar_configuracoes
 from app.db.sessao import obter_sessao
 from app.models.modelos import Chamado, ChamadoEvento, Usuario
@@ -114,6 +115,37 @@ def definir_prevencao(
     return {"mensagem": f"{alvo.nome} não é mais usuário de Prevenção."}
 
 
+# NOVO: reset de senha para a senha padrão do .env
+@router.post("/usuarios/{usuario_id}/resetar-senha")
+def resetar_senha_usuario(
+    usuario_id: int,
+    admin: Usuario = Depends(exigir_admin),
+    sessao: Session = Depends(obter_sessao),
+) -> dict:
+    """Redefine a senha para a padrão do .env e exige a troca no próximo login."""
+    alvo = sessao.get(Usuario, usuario_id)
+    if alvo is None or not alvo.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuário não encontrado ou inativo.",
+        )
+    if alvo.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A senha de um administrador não pode ser resetada para a padrão.",
+        )
+    alvo.senha_hash = hash_senha(configuracoes.default_password)
+    alvo.must_change_password = True
+    sessao.commit()
+    return {
+        "mensagem": (
+            f"Senha de {alvo.nome} resetada para a senha padrão. "
+            "A pessoa será obrigada a trocar a senha no próximo login."
+        )
+    }
+# FIM NOVO
+
+
 # ---- Passo C: métricas mensais (abertos e resolvidos por mês) ----
 @router.get("/metricas")
 def metricas_mensais(
@@ -122,11 +154,12 @@ def metricas_mensais(
     sessao: Session = Depends(obter_sessao),
 ) -> list[dict]:
     """Conta aberturas e resoluções por mês; com ?ano=AAAA, filtra só um ano.
+
     - abertos: chamados criados no mês (data de criação do chamado);
     - resolvidos: eventos de resolução registrados no mês. Conta tanto
-    "status_resolvido" quanto o legado "status_fechado" (gravado antes da
-    migração 91bb3517c07d, que converteu "fechado" em "resolvido") — sem
-    isso, resoluções antigas ficavam de fora da contagem.
+      "status_resolvido" quanto o legado "status_fechado" (gravado antes da
+      migração 91bb3517c07d, que converteu "fechado" em "resolvido") — sem
+      isso, resoluções antigas ficavam de fora da contagem.
     """
     ano_abertura = cast(func.extract("year", Chamado.criado_em), Integer)
     mes_abertura = cast(func.extract("month", Chamado.criado_em), Integer)
@@ -150,9 +183,7 @@ def metricas_mensais(
             mes_resolucao.label("numero_mes"),
             func.count(ChamadoEvento.id).label("total"),
         )
-        .where(
-            ChamadoEvento.evento.in_(["status_resolvido", "status_fechado"])
-        )
+        .where(ChamadoEvento.evento.in_(["status_resolvido", "status_fechado"]))
         .group_by(ano_resolucao, mes_resolucao)
         .order_by(ano_resolucao, mes_resolucao)
     )
