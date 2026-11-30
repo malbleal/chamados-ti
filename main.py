@@ -1,14 +1,12 @@
-# main.py
 """Aplicação FastAPI principal do PWA de Chamados de TI."""
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
-
-from pathlib import Path
-
 from fastapi.staticfiles import StaticFiles
 
-from app.routers import admin, autenticacao, cadastro, chamados, unidades
+from app.routers import admin, autenticacao, cadastro, chamados, prevencao, unidades
 
 app = FastAPI(
     title="PWA de Chamados de TI",
@@ -36,7 +34,7 @@ app.include_router(cadastro.router)
 app.include_router(chamados.router)
 app.include_router(admin.router)
 app.include_router(unidades.router)
-
+app.include_router(prevencao.router)
 
 # Etapa 6.5 — serve os arquivos do PWA (HTML/CSS/JS) pelo próprio FastAPI.
 # BASE_DIR amarra o caminho à raiz do projeto, independente de onde o

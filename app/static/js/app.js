@@ -9,6 +9,7 @@ if ("serviceWorker" in navigator) {
 function salvarSessao(resposta, matricula) {
   localStorage.setItem("token", resposta.access_token);
   localStorage.setItem("isAdmin", resposta.is_admin ? "1" : "0");
+  localStorage.setItem("isPrevencao", resposta.is_prevencao ? "1" : "0");
   // Guardamos a matricula para a regra "a senha nao pode conter a matricula"
   if (matricula) localStorage.setItem("matricula", matricula);
 }
@@ -16,6 +17,7 @@ function salvarSessao(resposta, matricula) {
 function esquecerSessao() {
   localStorage.removeItem("token");
   localStorage.removeItem("isAdmin");
+  localStorage.removeItem("isPrevencao");
   localStorage.removeItem("matricula");
 }
 
@@ -102,6 +104,17 @@ function renderizarEventosEm(containerId, eventos) {
   }
 }
 
+// ---- Bloqueio de mensagens em chamados resolvidos ----
+// Esconde o formulario de mensagem e mostra o aviso quando o chamado
+// esta "resolvido"; faz o contrario quando ele e reaberto.
+function aplicarBloqueioResolvido(status, formId, avisoId) {
+  const resolvido = status === "resolvido";
+  const form = document.getElementById(formId);
+  if (form) form.classList.toggle("oculto", resolvido);
+  const aviso = document.getElementById(avisoId);
+  if (aviso) aviso.classList.toggle("oculto", !resolvido);
+}
+
 // ---- Atualização automática do chat aberto (a cada 5 segundos) ----
 // Antes, a resposta do outro lado só aparecia se você saísse e reabrisse
 // o chamado. Agora o chat se atualiza sozinho enquanto estiver na tela.
@@ -111,12 +124,16 @@ function contextoChatAtivo() {
       secaoId: "secao-detalhe",
       msgsId: "detalhe-mensagens",
       eventosId: "detalhe-eventos",
+      formId: "form-mensagem",
+      avisoId: "aviso-resolvido",
       idAtual: () => chamadoAbertoId,
     },
     {
       secaoId: "secao-detalhe-admin",
       msgsId: "detalhe-mensagens-admin",
       eventosId: "detalhe-eventos-admin",
+      formId: "form-mensagem-admin",
+      avisoId: "aviso-resolvido-admin",
       idAtual: () => chamadoAdminId,
     },
   ];
@@ -136,11 +153,16 @@ async function atualizarChatAberto() {
     });
     if (!resposta.ok) return;
     const dados = await resposta.json();
-    const assinatura = JSON.stringify([dados.mensagens, dados.eventos]);
+    const assinatura = JSON.stringify([
+      dados.mensagens,
+      dados.eventos,
+      dados.chamado.status,
+    ]);
     if (assinatura === chatAssinatura) return; // nada mudou; nao pisca a tela
     chatAssinatura = assinatura;
     renderizarMensagensEm(ctx.msgsId, dados.mensagens);
     renderizarEventosEm(ctx.eventosId, dados.eventos);
+    aplicarBloqueioResolvido(dados.chamado.status, ctx.formId, ctx.avisoId);
   } catch (erro) {
     // sem conexao agora; tenta de novo no proximo ciclo
   }
@@ -479,7 +501,12 @@ async function abrirDetalhe(id) {
       formStatusUsuario.classList.remove("oculto");
     }
 
-    chatAssinatura = JSON.stringify([dados.mensagens, dados.eventos]);
+    aplicarBloqueioResolvido(dados.chamado.status, "form-mensagem", "aviso-resolvido");
+    chatAssinatura = JSON.stringify([
+      dados.mensagens,
+      dados.eventos,
+      dados.chamado.status,
+    ]);
     renderizarMensagensEm("detalhe-mensagens", dados.mensagens);
     renderizarEventosEm("detalhe-eventos", dados.eventos);
 
@@ -597,7 +624,12 @@ async function abrirDetalheAdmin(id) {
     document.getElementById("novo-status").value = dados.chamado.status;
     document.getElementById("detalhe-descricao-admin").textContent = dados.chamado.descricao;
 
-    chatAssinatura = JSON.stringify([dados.mensagens, dados.eventos]);
+    aplicarBloqueioResolvido(dados.chamado.status, "form-mensagem-admin", "aviso-resolvido-admin");
+    chatAssinatura = JSON.stringify([
+      dados.mensagens,
+      dados.eventos,
+      dados.chamado.status,
+    ]);
     renderizarMensagensEm("detalhe-mensagens-admin", dados.mensagens);
     renderizarEventosEm("detalhe-eventos-admin", dados.eventos);
 
@@ -628,6 +660,7 @@ if (formStatus) {
       msgStatus.textContent = "Status alterado para " + dados.status + ".";
       msgStatus.className = "msg ok";
       document.getElementById("detalhe-info-admin").textContent = infoChamado(dados);
+      aplicarBloqueioResolvido(dados.status, "form-mensagem-admin", "aviso-resolvido-admin");
       carregarTodosChamados();
     } catch (erro) {
       msgStatus.textContent = "Falha de conexao com o servidor.";
@@ -794,6 +827,7 @@ if (formStatusUsuario) {
       msgStatusUsuario.className = "msg ok";
       document.getElementById("novo-status-usuario").value = dados.status;
       document.getElementById("detalhe-info").textContent = infoChamado(dados);
+      aplicarBloqueioResolvido(dados.status, "form-mensagem", "aviso-resolvido");
       carregarMeusChamados();
     } catch (erro) {
       msgStatusUsuario.textContent = "Falha de conexao com o servidor.";
@@ -986,7 +1020,7 @@ if (btnSolicitacoesAdmin) {
   });
 }
 
-// ---- Usuários: criar novos administradores (admin) ----
+// ---- Usuários: perfis, administradores e Prevenção (admin) ----
 async function carregarUsuarios() {
   const lista = document.getElementById("lista-usuarios");
   if (!lista) return;
@@ -1021,6 +1055,12 @@ async function carregarUsuarios() {
       selo.className = "selo " + (u.is_admin ? "em_atendimento" : "fechado");
       selo.textContent = u.is_admin ? "admin" : "colaborador";
       div.appendChild(selo);
+      if (u.is_prevencao) {
+        const seloPrevencao = document.createElement("span");
+        seloPrevencao.className = "selo aberto";
+        seloPrevencao.textContent = "prevenção";
+        div.appendChild(seloPrevencao);
+      }
       if (u.is_admin) {
         const p = document.createElement("p");
         p.className = "meta";
@@ -1032,7 +1072,15 @@ async function carregarUsuarios() {
         const btnPromover = document.createElement("button");
         btnPromover.textContent = "Tornar admin";
         btnPromover.addEventListener("click", () => promoverUsuario(u.id, u.nome));
+        const btnPrevencaoUsuario = document.createElement("button");
+        btnPrevencaoUsuario.textContent = u.is_prevencao
+          ? "Remover Prevenção"
+          : "Tornar Prevenção";
+        btnPrevencaoUsuario.addEventListener("click", () =>
+          definirPrevencao(u.id, u.nome, !u.is_prevencao)
+        );
         acoes.appendChild(btnPromover);
+        acoes.appendChild(btnPrevencaoUsuario);
         div.appendChild(acoes);
       }
       lista.appendChild(div);
@@ -1042,6 +1090,29 @@ async function carregarUsuarios() {
     const p = document.createElement("p");
     p.textContent = "Falha ao carregar usuarios.";
     lista.appendChild(p);
+  }
+}
+
+async function definirPrevencao(id, nome, valor) {
+  const pergunta = valor
+    ? nome + " vai poder publicar no chat de Prevenção. Confirmar?"
+    : "Remover o acesso de " + nome + " ao chat de Prevenção?";
+  if (!confirm(pergunta)) return;
+  try {
+    const resposta = await fetch("/admin/usuarios/" + id + "/prevencao", {
+      method: "POST",
+      headers: cabecalhoAuth(),
+      body: JSON.stringify({ is_prevencao: valor }),
+    });
+    const dados = await resposta.json();
+    if (!resposta.ok) {
+      alert(dados.detail || "Nao foi possivel atualizar o perfil.");
+      return;
+    }
+    alert(dados.mensagem);
+    carregarUsuarios();
+  } catch (erro) {
+    alert("Falha de conexao com o servidor.");
   }
 }
 
@@ -1071,5 +1142,17 @@ if (btnUsuariosAdmin) {
   btnUsuariosAdmin.addEventListener("click", () => {
     carregarUsuarios();
     mostrarSecao(document.getElementById("secao-usuarios-admin"));
+  });
+}
+
+// ---- Botão do chat de Prevenção no menu (Prevenção e admin) ----
+const btnPrevencao = document.getElementById("btn-prevencao");
+if (btnPrevencao) {
+  const podeVer =
+    localStorage.getItem("isPrevencao") === "1" ||
+    localStorage.getItem("isAdmin") === "1";
+  btnPrevencao.classList.toggle("oculto", !podeVer);
+  btnPrevencao.addEventListener("click", () => {
+    window.location.href = "/static/prevencao.html";
   });
 }

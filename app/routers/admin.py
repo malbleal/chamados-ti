@@ -12,6 +12,7 @@ from app.schemas.configuracao import (
     ConfiguracaoAtualizacaoEntrada,
     ConfiguracaoItemSaida,
 )
+from app.schemas.prevencao import PapelPrevencaoEntrada
 
 # Toda rota deste router exige admin (que por si só já exige JWT válido)
 router = APIRouter(
@@ -48,7 +49,7 @@ def listar_usuarios(
     admin: Usuario = Depends(exigir_admin),
     sessao: Session = Depends(obter_sessao),
 ) -> list[dict]:
-    """Lista todos os usuários (ativos e inativos) para gestão de administradores."""
+    """Lista todos os usuários (ativos e inativos) para gestão de perfis."""
     usuarios = list(sessao.scalars(select(Usuario).order_by(Usuario.nome)))
     return [
         {
@@ -57,6 +58,7 @@ def listar_usuarios(
             "nome": u.nome,
             "cargo": u.cargo,
             "is_admin": u.is_admin,
+            "is_prevencao": u.is_prevencao,
             "is_active": u.is_active,
         }
         for u in usuarios
@@ -86,9 +88,33 @@ def promover_admin(
     return {"mensagem": f"{alvo.nome} agora é administrador."}
 
 
+@router.post("/usuarios/{usuario_id}/prevencao")
+def definir_prevencao(
+    usuario_id: int,
+    dados: PapelPrevencaoEntrada,
+    admin: Usuario = Depends(exigir_admin),
+    sessao: Session = Depends(obter_sessao),
+) -> dict:
+    """Marca ou desmarca o perfil Prevenção de um usuário ativo."""
+    alvo = sessao.get(Usuario, usuario_id)
+    if alvo is None or not alvo.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuário não encontrado ou inativo.",
+        )
+    if alvo.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Administrador já tem acesso a todas as mensagens.",
+        )
+    alvo.is_prevencao = dados.is_prevencao
+    sessao.commit()
+    if dados.is_prevencao:
+        return {"mensagem": f"{alvo.nome} agora é usuário de Prevenção."}
+    return {"mensagem": f"{alvo.nome} não é mais usuário de Prevenção."}
+
+
 # ---- Passo C: métricas mensais (abertos e resolvidos por mês) ----
-
-
 @router.get("/metricas")
 def metricas_mensais(
     ano: int | None = None,
@@ -96,16 +122,14 @@ def metricas_mensais(
     sessao: Session = Depends(obter_sessao),
 ) -> list[dict]:
     """Conta aberturas e resoluções por mês; com ?ano=AAAA, filtra só um ano.
-
     - abertos: chamados criados no mês (data de criação do chamado);
     - resolvidos: eventos de resolução registrados no mês. Conta tanto
-      "status_resolvido" quanto o legado "status_fechado" (gravado antes da
-      migração 91bb3517c07d, que converteu "fechado" em "resolvido") — sem
-      isso, resoluções antigas ficavam de fora da contagem.
+    "status_resolvido" quanto o legado "status_fechado" (gravado antes da
+    migração 91bb3517c07d, que converteu "fechado" em "resolvido") — sem
+    isso, resoluções antigas ficavam de fora da contagem.
     """
     ano_abertura = cast(func.extract("year", Chamado.criado_em), Integer)
     mes_abertura = cast(func.extract("month", Chamado.criado_em), Integer)
-
     consulta_abertos = (
         select(
             ano_abertura.label("ano"),
@@ -120,7 +144,6 @@ def metricas_mensais(
 
     ano_resolucao = cast(func.extract("year", ChamadoEvento.criado_em), Integer)
     mes_resolucao = cast(func.extract("month", ChamadoEvento.criado_em), Integer)
-
     consulta_resolvidos = (
         select(
             ano_resolucao.label("ano"),
@@ -137,7 +160,6 @@ def metricas_mensais(
         consulta_resolvidos = consulta_resolvidos.where(ano_resolucao == ano)
 
     totais: dict[tuple[int, int], dict] = {}
-
     for linha_ano, linha_mes, total in sessao.execute(consulta_abertos):
         chave = (int(linha_ano), int(linha_mes))
         totais[chave] = {
@@ -145,7 +167,6 @@ def metricas_mensais(
             "abertos": int(total),
             "resolvidos": 0,
         }
-
     for linha_ano, linha_mes, total in sessao.execute(consulta_resolvidos):
         chave = (int(linha_ano), int(linha_mes))
         if chave not in totais:
@@ -155,5 +176,4 @@ def metricas_mensais(
                 "resolvidos": 0,
             }
         totais[chave]["resolvidos"] = int(total)
-
     return [totais[chave] for chave in sorted(totais)]

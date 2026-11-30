@@ -4,7 +4,6 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.servicos.notificacoes import notificar
-
 from app.crud.chamados import (
     adicionar_mensagem,
     alterar_status,
@@ -17,7 +16,7 @@ from app.crud.chamados import (
     registrar_evento,
 )
 from app.db.sessao import obter_sessao
-from app.models.modelos import Chamado, ChamadoMensagem, Unidade ,Usuario
+from app.models.modelos import Chamado, ChamadoMensagem, Unidade, Usuario
 from app.routers.autenticacao import usuario_atual
 from app.routers.cadastro import exigir_admin
 from app.schemas.chamados import ChamadoEntrada, ChamadoSaida, StatusEntrada
@@ -51,7 +50,7 @@ def abrir_chamado(
     usuario: Usuario = Depends(usuario_atual),
     sessao: Session = Depends(obter_sessao),
 ) -> Chamado:
-    """Qualquer usuário ativo pode abrir um chamado, sempre com una unidade."""
+    """Qualquer usuário ativo pode abrir um chamado, sempre com uma unidade."""
     unidade = sessao.get(Unidade, dados.unidade_id)
     if unidade is None or not unidade.ativa:
         raise HTTPException(
@@ -92,8 +91,6 @@ def todos_chamados(
 
 # Atenção: /meus e /todos vêm ANTES de /{chamado_id} para o FastAPI
 # não interpretar "meus"/"todos" como id.
-
-
 @router.get("/{chamado_id}")
 def detalhar_chamado(
     chamado_id: int,
@@ -122,12 +119,20 @@ def enviar_mensagem(
     usuario: Usuario = Depends(usuario_atual),
     sessao: Session = Depends(obter_sessao),
 ) -> ChamadoMensagem:
-    """Chatbox do chamado: dono e admin conversam."""
+    """Chatbox do chamado: dono e admin conversam.
+
+    Chamado resolvido NÃO recebe novas mensagens (de ninguém). A
+    reabertura acontece quando o admin muda o status de volta para
+    aberto/em_atendimento — aí o chat volta a aceitar mensagens.
+    """
     chamado = obter_chamado_permitido(chamado_id, usuario, sessao)
-    if chamado.status == "fechado":
+    if chamado.status == "resolvido":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Chamado fechado não recebe novas mensagens.",
+            detail=(
+                "Chamado resolvido não recebe novas mensagens. "
+                "Peça ao admin de TI para reabri-lo (mudando o status)."
+            ),
         )
     return adicionar_mensagem(sessao, chamado_id, usuario.id, dados.mensagem)
 

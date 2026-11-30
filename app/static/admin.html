@@ -17,6 +17,7 @@
       <button id="btn-usuarios-admin">Usuários</button>
       <button id="btn-unidades-admin">Unidades</button>
       <button id="btn-historico-admin">Histórico</button>
+      <button id="btn-prevencao" class="oculto">Prevenção</button>
       <button id="btn-sair-admin">Sair</button>
     </span>
   </header>
@@ -59,7 +60,7 @@
 
   <section class="lista oculto" id="secao-usuarios-admin">
     <h1>Usuários</h1>
-    <p class="dica">Para criar um novo administrador: aprove a solicitação dele em "Solicitações" e depois clique em "Tornar admin" aqui.</p>
+    <p class="dica">Para criar um novo administrador: aprove a solicitação dele em "Solicitações" e depois clique em "Tornar admin" aqui. Para dar acesso ao chat de Prevenção, clique em "Tornar Prevenção".</p>
     <div id="lista-usuarios"></div>
   </section>
 
@@ -80,6 +81,7 @@
     </form>
     <h3>Conversa</h3>
     <div id="detalhe-mensagens-admin"></div>
+    <p id="aviso-resolvido-admin" class="aviso-bloqueio oculto">Chamado resolvido — novas mensagens bloqueadas. Reabra mudando o status.</p>
     <form id="form-mensagem-admin">
       <label for="mensagem-admin">Mensagem</label>
       <textarea id="mensagem-admin" rows="2" required></textarea>
