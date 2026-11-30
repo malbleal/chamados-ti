@@ -1,43 +1,42 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Prevenção — Chamados de TI</title>
-  <link rel="manifest" href="/static/manifest.json">
-  <link rel="stylesheet" href="/static/css/estilo.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Prevenção — Chamados de TI</title>
+<link rel="manifest" href="/static/manifest.json">
+<link rel="stylesheet" href="/static/css/estilo.css">
 </head>
 <body>
-  <header>
-    <h1>Prevenção</h1>
-    <nav>
-      <button id="btn-voltar-chamados">Chamados</button>
-      <button id="btn-atualizar-prevencao">Atualizar</button>
-      <button id="btn-sair-prevencao">Sair</button>
-    </nav>
-  </header>
-
-  <main class="lista">
-    <section id="secao-prevencao">
-      <h2>Publicações</h2>
-      <p id="msg-prevencao" class="msg"></p>
-
-      <div class="chamado">
-        <h3>Nova publicação</h3>
-        <form id="form-prevencao">
-          <label for="foto">Foto</label>
-          <input type="file" id="foto" accept="image/jpeg,image/png,image/webp,image/gif" required>
-          <label for="descricao-foto">Descrição</label>
-          <textarea id="descricao-foto" rows="3" required
-            placeholder="Descreva o que a foto mostra"></textarea>
-          <button type="submit">Publicar</button>
-        </form>
-      </div>
-
-      <div id="lista-prevencao"></div>
-    </section>
-  </main>
-
-  <script src="/static/js/prevencao.js"></script>
+<header>
+  <h1>Prevenção</h1>
+  <nav>
+    <button id="btn-voltar-chamados">Chamados</button>
+    <button id="btn-atualizar-prevencao">Atualizar</button>
+    <button id="btn-sair-prevencao">Sair</button>
+  </nav>
+</header>
+<main class="lista">
+  <section id="secao-prevencao">
+    <h2>Publicações</h2>
+    <p id="msg-prevencao" class="msg"></p>
+    <div class="chamado">
+      <h3>Nova publicação</h3>
+      <form id="form-prevencao">
+        <label for="foto-camera">Tirar foto</label>
+        <input type="file" id="foto-camera" accept="image/*" capture="environment">
+        <label for="foto-galeria">Ou escolher da galeria</label>
+        <input type="file" id="foto-galeria" accept="image/jpeg,image/png,image/webp,image/gif">
+        <img id="preview-foto" class="oculto" alt="Pré-visualização da foto">
+        <label for="descricao-foto">Descrição</label>
+        <textarea id="descricao-foto" rows="3" required
+          placeholder="Descreva o que a foto mostra"></textarea>
+        <button type="submit">Publicar</button>
+      </form>
+    </div>
+    <div id="lista-prevencao"></div>
+  </section>
+</main>
+<script src="/static/js/prevencao.js"></script>
 </body>
 </html>

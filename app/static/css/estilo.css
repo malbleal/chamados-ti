@@ -294,3 +294,48 @@ button.botao-link:hover { background: rgba(54, 131, 255, 0.1); }
   width: 100%;
   box-sizing: border-box;
 }
+
+/* Pré-visualização da foto antes de publicar (Prevenção) */
+#preview-foto {
+  max-width: 100%;
+  max-height: 320px;
+  margin: 8px 0;
+  border-radius: 8px;
+}
+
+#preview-foto.oculto {
+  display: none;
+}
+
+/* Miniaturas das publicações de Prevenção */
+#lista-prevencao .foto-miniatura {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 8px;
+  cursor: zoom-in;
+  display: block;
+}
+
+/* Visualização ampliada (lightbox) */
+#overlay-foto {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.85);
+  z-index: 999;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  cursor: zoom-out;
+}
+
+#overlay-foto.aberto {
+  display: flex;
+}
+
+#overlay-foto img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+}

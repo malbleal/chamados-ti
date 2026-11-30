@@ -1,4 +1,4 @@
-﻿const CACHE = "chamados-v10";
+﻿const CACHE = "chamados-v13";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -16,7 +16,7 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
   // Chamadas de API passam sempre pela rede, sem cache
-  const ehApi = ["/auth", "/chamados", "/cadastro", "/admin", "/unidades"].some((p) => url.pathname.startsWith(p));
+  const ehApi = ["/auth", "/chamados", "/cadastro", "/admin", "/unidades", "/prevencao"].some((p) => url.pathname.startsWith(p));
   if (ehApi) return;
   // Cache-first só para os estáticos do PWA.
   // "no-cache": o navegador revalida com o servidor antes de usar a cópia
