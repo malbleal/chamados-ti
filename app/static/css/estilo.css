@@ -388,3 +388,26 @@ button.botao-link:hover { background: rgba(54, 131, 255, 0.1); }
   color: #5a6b93;
   margin: 0;
 }
+
+/* ---- Pré-visualização das fotos antes de abrir o chamado ---- */
+.preview-item {
+  position: relative;
+  display: inline-block;
+}
+.preview-item .foto-miniatura {
+  cursor: default;
+}
+.preview-item .remover-foto {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--vermelho);
+  color: var(--branco);
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1;
+}

@@ -176,15 +176,31 @@ class PrevencaoMensagem(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), nullable=False, index=True)
     descricao: Mapped[str] = mapped_column(Text, nullable=False)
-    # Nome gerado pelo servidor (uuid + extensão) — nunca o nome do cliente.
+    # Nome gerado pelo servidor (convenção data/hora; nas movimentações,
+    # prefixo "Origem para Destino") — nunca o nome do cliente.
     foto_arquivo: Mapped[str] = mapped_column(String(255), nullable=False)
-    # Nome original enviado, só para exibição/download.
+    # Nome da convenção, também usado no download.
     foto_nome_original: Mapped[str | None] = mapped_column(String(255), nullable=True)
     criado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # --- Movimentação entre unidades (Parte B) ---
+    # Nulos = publicação normal. Preenchidos = movimentação De -> Para.
+    unidade_origem_id: Mapped[int | None] = mapped_column(
+        ForeignKey("unidades.id"), nullable=True, index=True
+    )
+    unidade_destino_id: Mapped[int | None] = mapped_column(
+        ForeignKey("unidades.id"), nullable=True, index=True
+    )
+    # Controle do recebimento pela unidade de destino.
+    recebida: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    recebida_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    recebida_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
 
-    usuario: Mapped[Usuario] = relationship()
+    usuario: Mapped[Usuario] = relationship(foreign_keys=[usuario_id])
+    unidade_origem: Mapped["Unidade | None"] = relationship(foreign_keys=[unidade_origem_id])
+    unidade_destino: Mapped["Unidade | None"] = relationship(foreign_keys=[unidade_destino_id])
+    recebida_por: Mapped["Usuario | None"] = relationship(foreign_keys=[recebida_por_id])
 
 
 class Configuracao(Base):

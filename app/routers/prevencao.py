@@ -1,15 +1,26 @@
 # app/routers/prevencao.py
-"""Chat de Prevenção: publicações com foto + descrição.
+"""Chat de Prevenção: publicações com foto + descrição + movimentações.
 
 Regras validadas NO SERVIDOR (não só na tela):
 - Usuário comum: sem acesso (403 em todas as rotas).
-- Usuário de Prevenção: publica e vê SOMENTE as próprias mensagens.
-- Admin de TI: vê todas as mensagens e baixa todas as fotos.
+- Usuário de Prevenção: publica, vê as PRÓPRIAS mensagens e as
+  movimentações destinadas à sua unidade (com as quais pode confirmar
+  o recebimento).
+- Admin de TI: vê todas as mensagens e baixa todas as fotos, mas NÃO
+  confirma recebimento — quem confirma é a unidade de destino.
 
 As fotos ficam em <raiz do projeto>/uploads/prevencao e são servidas
 APENAS por rota autenticada — nunca como pasta estática do FastAPI.
+
+Nomenclatura dos arquivos:
+- Publicação normal: "dd-mm-aaaa HHhMM" (ex.: 01-12-2026 14h35.jpg).
+- Movimentação: prefixo "Origem para Destino"
+  (ex.: Loja01 para Loja06 01-12-2026 14h35.jpg).
+- "/" ":" ">" são proibidos em nomes de arquivo no Windows, por isso a
+  data usa travessões e a hora usa "h". Colisões no mesmo minuto ganham
+  sufixo (1), (2)... sem sobrescrever arquivos existentes.
 """
-import uuid
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import (
@@ -22,11 +33,11 @@ from fastapi import (
     status,
 )
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.db.sessao import obter_sessao
-from app.models.modelos import PrevencaoMensagem, Usuario
+from app.models.modelos import PrevencaoMensagem, Unidade, Usuario
 from app.routers.autenticacao import usuario_atual
 from app.schemas.prevencao import PrevencaoMensagemSaida
 
@@ -46,6 +57,35 @@ TIPOS_ACEITOS = {
 }
 EXTENSAO_PARA_TIPO = {ext: tipo for tipo, ext in TIPOS_ACEITOS.items()}
 
+CARACTERES_PROIBIDOS_WINDOWS = '\\/:*?"<>|'
+
+
+def limpar_para_arquivo(texto: str) -> str:
+    """Remove do nome os caracteres que o Windows não aceita em arquivos."""
+    limpo = texto
+    for caractere in CARACTERES_PROIBIDOS_WINDOWS:
+        limpo = limpo.replace(caractere, " ")
+    return " ".join(limpo.split())
+
+
+def gerar_nome_foto(extensao: str, prefixo: str | None = None) -> str:
+    """Nome pelo relógio do servidor no instante do envio.
+
+    Publicação normal: 01-12-2026 14h35.jpg
+    Movimentação (prefixo): Loja01 para Loja06 01-12-2026 14h35.jpg
+    Se já existir arquivo com o mesmo nome (duas fotos no mesmo minuto),
+    acrescenta (1), (2)... antes da extensão, sem sobrescrever nada.
+    """
+    base = datetime.now().strftime("%d-%m-%Y %Hh%M")
+    if prefixo:
+        base = f"{limpar_para_arquivo(prefixo)} {base}"
+    candidato = f"{base}{extensao}"
+    contador = 1
+    while (PASTA_FOTOS / candidato).exists():
+        candidato = f"{base}({contador}){extensao}"
+        contador += 1
+    return candidato
+
 
 def exigir_acesso_prevencao(usuario: Usuario) -> None:
     """Usuário comum não entra; prevenção e admin passam."""
@@ -61,11 +101,17 @@ def listar_mensagens(
     usuario: Usuario = Depends(usuario_atual),
     sessao: Session = Depends(obter_sessao),
 ) -> list[PrevencaoMensagem]:
-    """Prevenção vê só as próprias publicações; admin vê todas."""
+    """Prevenção vê as próprias publicações e as movimentações destinadas
+    à sua unidade; admin vê todas."""
     exigir_acesso_prevencao(usuario)
     stmt = select(PrevencaoMensagem).order_by(PrevencaoMensagem.criado_em.desc())
     if not usuario.is_admin:
-        stmt = stmt.where(PrevencaoMensagem.usuario_id == usuario.id)
+        stmt = stmt.where(
+            or_(
+                PrevencaoMensagem.usuario_id == usuario.id,
+                PrevencaoMensagem.unidade_destino_id == usuario.unidade_id,
+            )
+        )
     return list(sessao.scalars(stmt))
 
 
@@ -77,10 +123,16 @@ def listar_mensagens(
 async def publicar_mensagem(
     descricao: str = Form(...),
     foto: UploadFile = File(...),
+    eh_movimentacao: bool = Form(False),
+    unidade_destino_id: int | None = Form(None),
     usuario: Usuario = Depends(usuario_atual),
     sessao: Session = Depends(obter_sessao),
 ) -> PrevencaoMensagem:
-    """Publica uma foto com descrição (somente perfil Prevenção)."""
+    """Publica uma foto com descrição (somente perfil Prevenção).
+
+    Com eh_movimentacao=True, a origem é a unidade do perfil e o destino
+    é informado — e a foto recebe o prefixo "Origem para Destino".
+    """
     if not usuario.is_prevencao:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -104,14 +156,59 @@ async def publicar_mensagem(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail="A foto excede o limite de 10 MB.",
         )
-    # Nome aleatório no servidor evita conflito e caminhos maliciosos.
-    nome_arquivo = f"{uuid.uuid4().hex}{extensao}"
+
+    unidade_origem = None
+    unidade_destino = None
+    if eh_movimentacao:
+        if usuario.unidade_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "Seu perfil não está vinculado a nenhuma unidade. "
+                    "Peça ao admin de TI para vincular sua unidade."
+                ),
+            )
+        unidade_origem = sessao.get(Unidade, usuario.unidade_id)
+        if unidade_origem is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unidade de origem não encontrada.",
+            )
+        if unidade_destino_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Informe a unidade de destino da movimentação.",
+            )
+        unidade_destino = sessao.get(Unidade, unidade_destino_id)
+        if unidade_destino is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unidade de destino não encontrada.",
+            )
+        if not unidade_destino.ativa:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A unidade de destino está inativa.",
+            )
+        if unidade_destino.id == unidade_origem.id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A unidade de destino deve ser diferente da unidade de origem.",
+            )
+
+    # Nome pelo instante do envio; movimentação leva o prefixo das unidades.
+    prefixo = None
+    if eh_movimentacao:
+        prefixo = f"{unidade_origem.nome} para {unidade_destino.nome}"
+    nome_arquivo = gerar_nome_foto(extensao, prefixo)
     (PASTA_FOTOS / nome_arquivo).write_bytes(conteudo)
     mensagem = PrevencaoMensagem(
         usuario_id=usuario.id,
         descricao=texto,
         foto_arquivo=nome_arquivo,
-        foto_nome_original=(foto.filename or "")[:255] or None,
+        foto_nome_original=nome_arquivo,
+        unidade_origem_id=unidade_origem.id if unidade_origem else None,
+        unidade_destino_id=unidade_destino.id if unidade_destino else None,
     )
     sessao.add(mensagem)
     sessao.commit()
@@ -125,7 +222,7 @@ def baixar_foto(
     usuario: Usuario = Depends(usuario_atual),
     sessao: Session = Depends(obter_sessao),
 ) -> FileResponse:
-    """Serve a foto apenas ao autor ou ao admin (rota exige JWT)."""
+    """Serve a foto ao autor, ao admin ou à unidade de destino (JWT)."""
     exigir_acesso_prevencao(usuario)
     if "/" in nome_arquivo or "\\" in nome_arquivo or ".." in nome_arquivo:
         raise HTTPException(
@@ -140,7 +237,15 @@ def baixar_foto(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Publicação não encontrada.",
         )
-    if mensagem.usuario_id != usuario.id and not usuario.is_admin:
+    pode_baixar = (
+        mensagem.usuario_id == usuario.id
+        or usuario.is_admin
+        or (
+            usuario.is_prevencao
+            and mensagem.unidade_destino_id == usuario.unidade_id
+        )
+    )
+    if not pode_baixar:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Esta foto não é sua.",
@@ -157,3 +262,47 @@ def baixar_foto(
         media_type=tipo,
         filename=mensagem.foto_nome_original or nome_arquivo,
     )
+
+
+@router.post(
+    "/mensagens/{mensagem_id}/receber",
+    response_model=PrevencaoMensagemSaida,
+)
+def confirmar_recebimento(
+    mensagem_id: int,
+    usuario: Usuario = Depends(usuario_atual),
+    sessao: Session = Depends(obter_sessao),
+) -> PrevencaoMensagem:
+    """Unidade de destino confirma o recebimento da movimentação."""
+    if not usuario.is_prevencao:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Somente a unidade de destino pode confirmar o recebimento.",
+        )
+    mensagem = sessao.get(PrevencaoMensagem, mensagem_id)
+    if mensagem is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Publicação não encontrada.",
+        )
+    if mensagem.unidade_destino_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Esta publicação não é uma movimentação entre unidades.",
+        )
+    if mensagem.unidade_destino_id != usuario.unidade_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Somente a unidade de destino pode confirmar o recebimento.",
+        )
+    if mensagem.recebida:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Esta movimentação já foi confirmada como recebida.",
+        )
+    mensagem.recebida = True
+    mensagem.recebida_em = func.now()
+    mensagem.recebida_por_id = usuario.id
+    sessao.commit()
+    sessao.refresh(mensagem)
+    return mensagem

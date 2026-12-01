@@ -1,4 +1,4 @@
-﻿const CACHE = "chamados-v20";
+﻿const CACHE = "chamados-v21";
 self.addEventListener("install", (event) => {
   self.skipWaiting();
 });

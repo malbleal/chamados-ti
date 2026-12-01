@@ -345,29 +345,45 @@ if (formNovo) {
         msgNovo.className = "msg erro";
         return;
       }
-      // O chamado existe; agora a foto pode ser enviada, porque o nome
-      // do arquivo no servidor depende do número do chamado (12.jpg...).
+      // O chamado existe; agora as fotos podem ser enviadas, porque o nome
+      // dos arquivos no servidor depende do número do chamado (12.jpg...).
       formNovo.reset();
-      if (fotoChamadoSelecionada) {
-        msgNovo.textContent =
-          "Chamado #" + dados.id + " aberto. Enviando a foto...";
-        msgNovo.className = "msg";
-        try {
-          await enviarFotoDoChamado(dados.id, fotoChamadoSelecionada);
+      const total = fotosChamadoSelecionadas.length;
+      if (total) {
+        let enviadas = 0;
+        let erroFoto = null;
+        for (let i = 0; i < total; i++) {
           msgNovo.textContent =
-            "Chamado #" + dados.id + " aberto com sucesso, com a foto anexada!";
-          msgNovo.className = "msg ok";
-        } catch (erroFoto) {
+            "Chamado #" + dados.id + " aberto. Enviando foto " + (i + 1) +
+            " de " + total + "...";
+          msgNovo.className = "msg";
+          try {
+            await enviarFotoDoChamado(dados.id, fotosChamadoSelecionadas[i]);
+            enviadas++;
+          } catch (erroEnvio) {
+            erroFoto = erroEnvio;
+            break;
+          }
+        }
+        if (erroFoto) {
           msgNovo.textContent =
-            "Chamado #" + dados.id + " aberto, mas a foto não foi enviada: " +
-            erroFoto.message;
+            "Chamado #" + dados.id + " aberto, mas " +
+            (enviadas === 0
+              ? "nenhuma foto foi enviada"
+              : "somente " + enviadas + " de " + total + " fotos foram enviadas") +
+            ": " + erroFoto.message;
           msgNovo.className = "msg erro";
+        } else {
+          msgNovo.textContent =
+            "Chamado #" + dados.id + " aberto com sucesso, com " + enviadas +
+            (enviadas === 1 ? " foto anexada!" : " fotos anexadas!");
+          msgNovo.className = "msg ok";
         }
       } else {
         msgNovo.textContent = "Chamado #" + dados.id + " aberto com sucesso!";
         msgNovo.className = "msg ok";
       }
-      limparFotoChamado();
+      limparFotosChamado();
       carregarMeusChamados();
     } catch (erro) {
       msgNovo.textContent = "Falha de conexão com o servidor.";
@@ -382,48 +398,74 @@ if (formNovo) {
 // blob local. Quem não tem permissão recebe 403 do servidor.
 // O input com capture="environment" abre a câmera traseira do celular
 // direto pelo sistema, sem salvar cópia na galeria do aparelho.
+// Várias fotos são permitidas: câmera e galeria ACRESCENTAM arquivos
+// à mesma lista, e cada miniatura da pré-visualização pode ser removida.
 const campoCameraChamado = document.getElementById("foto-camera");
 const campoGaleriaChamado = document.getElementById("foto-galeria");
-const previewFotoChamado = document.getElementById("preview-foto");
-let fotoChamadoSelecionada = null; // arquivo escolhido (da câmera ou da galeria)
-let urlPreviewChamado = null; // URL do blob de pré-visualização
+const previewFotosChamado = document.getElementById("preview-fotos");
+let fotosChamadoSelecionadas = []; // arquivos escolhidos, na ordem adicionada
+let urlsPreviewChamado = []; // URL de blob para cada arquivo, mesma ordem
 let urlsFotosAbertas = []; // blobs de miniaturas já renderizadas no detalhe
 
-function limparFotoChamado() {
-  fotoChamadoSelecionada = null;
-  if (urlPreviewChamado) {
-    URL.revokeObjectURL(urlPreviewChamado);
-    urlPreviewChamado = null;
-  }
-  if (previewFotoChamado) {
-    previewFotoChamado.classList.add("oculto");
-    previewFotoChamado.removeAttribute("src");
-  }
+function limparFotosChamado() {
+  fotosChamadoSelecionadas = [];
+  for (const item of urlsPreviewChamado) URL.revokeObjectURL(item.url);
+  urlsPreviewChamado = [];
+  if (previewFotosChamado) previewFotosChamado.textContent = "";
+  if (campoCameraChamado) campoCameraChamado.value = "";
+  if (campoGaleriaChamado) campoGaleriaChamado.value = "";
 }
 
-function mostrarPreviewChamado(arquivo) {
-  if (!previewFotoChamado) return;
-  if (urlPreviewChamado) URL.revokeObjectURL(urlPreviewChamado);
-  urlPreviewChamado = URL.createObjectURL(arquivo);
-  previewFotoChamado.src = urlPreviewChamado;
-  previewFotoChamado.classList.remove("oculto");
+function renderizarPreviewChamado() {
+  if (!previewFotosChamado) return;
+  previewFotosChamado.textContent = "";
+  fotosChamadoSelecionadas.forEach((arquivo, indice) => {
+    const item = document.createElement("div");
+    item.className = "preview-item";
+    const img = document.createElement("img");
+    img.className = "foto-miniatura";
+    img.alt = arquivo.name || "Pré-visualização da foto";
+    img.src = urlsPreviewChamado[indice].url;
+    const botao = document.createElement("button");
+    botao.type = "button";
+    botao.className = "remover-foto";
+    botao.textContent = "×";
+    botao.setAttribute("aria-label", "Remover foto");
+    botao.addEventListener("click", () => removerFotoChamado(indice));
+    item.appendChild(img);
+    item.appendChild(botao);
+    previewFotosChamado.appendChild(item);
+  });
+}
+
+function removerFotoChamado(indice) {
+  const removida = urlsPreviewChamado.splice(indice, 1)[0];
+  if (removida) URL.revokeObjectURL(removida.url);
+  fotosChamadoSelecionadas.splice(indice, 1);
+  renderizarPreviewChamado();
+}
+
+function adicionarFotosChamado(lista) {
+  for (const arquivo of lista) {
+    if (!arquivo.type || !arquivo.type.startsWith("image/")) continue;
+    fotosChamadoSelecionadas.push(arquivo);
+    urlsPreviewChamado.push({ url: URL.createObjectURL(arquivo) });
+  }
+  renderizarPreviewChamado();
 }
 
 if (campoCameraChamado) {
   campoCameraChamado.addEventListener("change", () => {
-    if (!campoCameraChamado.files.length) return;
-    fotoChamadoSelecionada = campoCameraChamado.files[0];
-    if (campoGaleriaChamado) campoGaleriaChamado.value = "";
-    mostrarPreviewChamado(fotoChamadoSelecionada);
+    adicionarFotosChamado(campoCameraChamado.files);
+    // Limpa o campo para permitir fotografar de novo e somar à lista
+    campoCameraChamado.value = "";
   });
 }
 
 if (campoGaleriaChamado) {
   campoGaleriaChamado.addEventListener("change", () => {
-    if (!campoGaleriaChamado.files.length) return;
-    fotoChamadoSelecionada = campoGaleriaChamado.files[0];
-    if (campoCameraChamado) campoCameraChamado.value = "";
-    mostrarPreviewChamado(fotoChamadoSelecionada);
+    adicionarFotosChamado(campoGaleriaChamado.files);
+    campoGaleriaChamado.value = "";
   });
 }
 

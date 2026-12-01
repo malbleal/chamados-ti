@@ -44,11 +44,11 @@
         <label for="descricao">Descrição</label>
         <textarea id="descricao" rows="4" required></textarea>
 
-        <label for="foto-camera">Tirar foto (opcional)</label>
-        <input type="file" id="foto-camera" accept="image/*" capture="environment">
-        <label for="foto-galeria">Ou escolher da galeria</label>
-        <input type="file" id="foto-galeria" accept="image/jpeg,image/png,image/webp,image/gif">
-        <img id="preview-foto" class="oculto" alt="Pré-visualização da foto">
+        <label for="foto-camera">Tirar foto (opcional — pode tirar várias)</label>
+        <input type="file" id="foto-camera" accept="image/*" capture="environment" multiple>
+        <label for="foto-galeria">Ou escolher da galeria (pode selecionar várias)</label>
+        <input type="file" id="foto-galeria" accept="image/jpeg,image/png,image/webp,image/gif" multiple>
+        <div id="preview-fotos" class="fotos-chamado"></div>
 
         <button type="submit" class="botao-primario">Abrir chamado</button>
         <p class="msg" id="msg-novo"></p>
