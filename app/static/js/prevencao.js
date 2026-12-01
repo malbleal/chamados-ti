@@ -100,6 +100,59 @@ if (campoGaleria) {
   });
 }
 
+// ---- Movimentação entre unidades: checkbox + unidade de destino ----
+// A origem é a unidade do perfil do colaborador (o servidor preenche);
+// o destino é escolhido aqui e validado no servidor.
+const checkboxMovimentacao = document.getElementById("checkbox-movimentacao");
+const campoDestino = document.getElementById("campo-destino");
+const selectDestino = document.getElementById("unidade-destino");
+let unidadesCarregadas = false;
+
+async function carregarUnidades() {
+  if (!selectDestino || unidadesCarregadas) return;
+  try {
+    const resposta = await fetch("/unidades", {
+      headers: cabecalhoAuthPrevencao(),
+    });
+    if (resposta.status === 401) {
+      window.location.href = "/static/index.html";
+      return;
+    }
+    if (!resposta.ok) {
+      mostrarMsgPrevencao("Não foi possível carregar as unidades.", "erro");
+      return;
+    }
+    const unidades = await resposta.json();
+    selectDestino.textContent = "";
+    const opcaoVazia = document.createElement("option");
+    opcaoVazia.value = "";
+    opcaoVazia.textContent = "Selecione a unidade de destino...";
+    selectDestino.appendChild(opcaoVazia);
+    for (const unidade of unidades) {
+      const opcao = document.createElement("option");
+      opcao.value = String(unidade.id);
+      opcao.textContent = unidade.nome;
+      selectDestino.appendChild(opcao);
+    }
+    unidadesCarregadas = true;
+  } catch (erro) {
+    mostrarMsgPrevencao("Falha de conexão com o servidor.", "erro");
+  }
+}
+
+if (checkboxMovimentacao) {
+  checkboxMovimentacao.addEventListener("change", () => {
+    if (!campoDestino) return;
+    if (checkboxMovimentacao.checked) {
+      campoDestino.classList.remove("oculto");
+      carregarUnidades();
+    } else {
+      campoDestino.classList.add("oculto");
+      if (selectDestino) selectDestino.value = "";
+    }
+  });
+}
+
 async function carregarFoto(nomeArquivo, img) {
   try {
     const resposta = await fetch(
@@ -143,6 +196,48 @@ function fecharFotoAmpliada() {
   if (overlayFoto) overlayFoto.classList.remove("aberto");
 }
 
+// ---- Confirmação de recebimento (unidade de destino) ----
+// O botão aparece para quem não é admin; a autorização REAL é do
+// servidor: só o perfil Prevenção da unidade de destino consegue
+// confirmar — os demais recebem 403 com a mensagem do backend.
+function criarBotaoConfirmar(m) {
+  const botao = document.createElement("button");
+  botao.type = "button";
+  botao.className = "btn-confirmar-recebimento";
+  botao.textContent = "Confirmar recebimento";
+  botao.addEventListener("click", async () => {
+    botao.disabled = true;
+    try {
+      const resposta = await fetch(
+        "/prevencao/mensagens/" + m.id + "/receber",
+        {
+          method: "POST",
+          headers: cabecalhoAuthPrevencao(),
+        }
+      );
+      if (resposta.status === 401) {
+        window.location.href = "/static/index.html";
+        return;
+      }
+      if (!resposta.ok) {
+        const erro = await resposta.json().catch(() => ({}));
+        mostrarMsgPrevencao(
+          erro.detail || "Não foi possível confirmar o recebimento.",
+          "erro"
+        );
+        botao.disabled = false;
+        return;
+      }
+      mostrarMsgPrevencao("Recebimento confirmado!", "ok");
+      carregarMensagens();
+    } catch (erro) {
+      mostrarMsgPrevencao("Falha de conexão com o servidor.", "erro");
+      botao.disabled = false;
+    }
+  });
+  return botao;
+}
+
 async function carregarMensagens() {
   const lista = document.getElementById("lista-prevencao");
   if (!lista) return;
@@ -170,6 +265,7 @@ async function carregarMensagens() {
       lista.appendChild(p);
       return;
     }
+    const ehAdmin = localStorage.getItem("isAdmin") === "1";
     for (const m of mensagens) {
       const div = document.createElement("div");
       div.className = "publicacao";
@@ -178,16 +274,48 @@ async function carregarMensagens() {
       meta.textContent =
         m.usuario_nome + " · " + new Date(m.criado_em).toLocaleString("pt-BR");
       div.appendChild(meta);
+
+      const ehMovimentacao =
+        m.unidade_origem_id != null && m.unidade_destino_id != null;
+      if (ehMovimentacao) {
+        const rota = document.createElement("p");
+        rota.className = "movimentacao-rota";
+        rota.textContent =
+          "De: " + (m.unidade_origem_nome || "?") +
+          " → Para: " + (m.unidade_destino_nome || "?");
+        div.appendChild(rota);
+      }
+
       const img = document.createElement("img");
       img.className = "foto-miniatura";
       img.alt = "Foto publicada por " + m.usuario_nome;
       img.addEventListener("click", () => abrirFotoAmpliada(img.src, m.usuario_nome));
       div.appendChild(img);
       carregarFoto(m.foto_arquivo, img);
+
       const desc = document.createElement("p");
       desc.className = "descricao";
       desc.textContent = m.descricao;
       div.appendChild(desc);
+
+      if (ehMovimentacao) {
+        const status = document.createElement("p");
+        status.className =
+          "movimentacao-status " + (m.recebida ? "recebida" : "aguardando");
+        if (m.recebida) {
+          let texto =
+            "Recebida em " + new Date(m.recebida_em).toLocaleString("pt-BR");
+          if (m.recebida_por_nome) texto += " por " + m.recebida_por_nome;
+          status.textContent = texto;
+        } else {
+          status.textContent = "Aguardando recebimento";
+        }
+        div.appendChild(status);
+        if (!m.recebida && !ehAdmin) {
+          div.appendChild(criarBotaoConfirmar(m));
+        }
+      }
+
       lista.appendChild(div);
     }
   } catch (erro) {
@@ -209,9 +337,21 @@ if (formPrevencao) {
       );
       return;
     }
+    const ehMovimentacao = !!(checkboxMovimentacao && checkboxMovimentacao.checked);
+    if (ehMovimentacao && (!selectDestino || !selectDestino.value)) {
+      mostrarMsgPrevencao(
+        "Escolha a unidade de destino da movimentação.",
+        "erro"
+      );
+      return;
+    }
     const dados = new FormData();
     dados.append("descricao", campoDescricao.value.trim());
     dados.append("foto", fotoSelecionada);
+    dados.append("eh_movimentacao", ehMovimentacao ? "true" : "false");
+    if (ehMovimentacao) {
+      dados.append("unidade_destino_id", selectDestino.value);
+    }
     mostrarMsgPrevencao("Enviando...", "");
     try {
       const resposta = await fetch("/prevencao/mensagens", {
@@ -226,6 +366,8 @@ if (formPrevencao) {
       }
       mostrarMsgPrevencao("Publicação enviada!", "ok");
       formPrevencao.reset();
+      if (campoDestino) campoDestino.classList.add("oculto");
+      if (selectDestino) selectDestino.value = "";
       limparFoto();
       carregarMensagens();
     } catch (erro) {

@@ -411,3 +411,33 @@ button.botao-link:hover { background: rgba(54, 131, 255, 0.1); }
   font-weight: 700;
   line-height: 1;
 }
+
+/* Movimentação entre unidades (De → Para) */
+.opcao-movimentacao {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.movimentacao-rota {
+  font-weight: 600;
+  margin: 4px 0;
+}
+
+.movimentacao-status {
+  font-size: 0.9em;
+  margin: 4px 0;
+}
+
+.movimentacao-status.recebida {
+  color: #1a7f37;
+}
+
+.movimentacao-status.aguardando {
+  color: #b45309;
+}
+
+.btn-confirmar-recebimento {
+  margin-top: 6px;
+}

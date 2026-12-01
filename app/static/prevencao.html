@@ -31,6 +31,16 @@
         <label for="descricao-foto">Descrição</label>
         <textarea id="descricao-foto" rows="3" required
           placeholder="Descreva o que a foto mostra"></textarea>
+        <label class="opcao-movimentacao">
+          <input type="checkbox" id="checkbox-movimentacao">
+          Movimentação entre unidades (De → Para)
+        </label>
+        <div id="campo-destino" class="oculto">
+          <label for="unidade-destino">Unidade de destino</label>
+          <select id="unidade-destino">
+            <option value="">Carregando unidades...</option>
+          </select>
+        </div>
         <button type="submit">Publicar</button>
       </form>
     </div>
