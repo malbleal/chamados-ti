@@ -12,6 +12,16 @@ class ChamadoEntrada(BaseModel):
     unidade_id: int
 
 
+class FotoSaida(BaseModel):
+    """Foto vinculada a um chamado (o arquivo é baixado por rota autenticada)."""
+    id: int
+    nome_arquivo: str
+    nome_original: str | None = None
+    criado_em: datetime
+
+    model_config = {"from_attributes": True}
+
+
 class ChamadoSaida(BaseModel):
     """Dados exibidos de um chamado."""
     id: int

@@ -119,6 +119,7 @@ class Chamado(Base):
     usuario: Mapped[Usuario] = relationship(back_populates="chamados")
     mensagens: Mapped[list["ChamadoMensagem"]] = relationship(back_populates="chamado")
     eventos: Mapped[list["ChamadoEvento"]] = relationship(back_populates="chamado")
+    fotos: Mapped[list["ChamadoFoto"]] = relationship(back_populates="chamado")
 
 
 class ChamadoMensagem(Base):
@@ -149,6 +150,24 @@ class ChamadoEvento(Base):
 
     chamado: Mapped[Chamado] = relationship(back_populates="eventos")
     ator: Mapped[Usuario] = relationship()
+
+
+class ChamadoFoto(Base):
+    __tablename__ = "chamado_fotos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chamado_id: Mapped[int] = mapped_column(ForeignKey("chamados.id"), nullable=False, index=True)
+    # Nome gerado pelo servidor (número do chamado + sufixo) — nunca o nome do cliente.
+    nome_arquivo: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    # Nome original enviado, só para exibição/download.
+    nome_original: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    enviada_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), nullable=False)
+    criado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    chamado: Mapped[Chamado] = relationship(back_populates="fotos")
+    autor: Mapped[Usuario] = relationship()
 
 
 class PrevencaoMensagem(Base):

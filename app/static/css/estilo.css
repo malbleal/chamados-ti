@@ -367,3 +367,24 @@ button.botao-link:hover { background: rgba(54, 131, 255, 0.1); }
   background: #ececf3;
   color: #666;
 }
+
+/* ---- Fotos de chamados: miniaturas na visualização ---- */
+.fotos-chamado {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+.fotos-chamado .foto-miniatura {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 8px;
+  cursor: zoom-in;
+  display: block;
+}
+.fotos-chamado .sem-foto {
+  font-size: 0.85rem;
+  color: #5a6b93;
+  margin: 0;
+}

@@ -1,6 +1,18 @@
 # app/routers/chamados.py
-"""Rotas de chamados: abertura, listagem, detalhe, chat e status."""
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+"""Rotas de chamados: abertura, listagem, detalhe, chat, status e fotos."""
+from pathlib import Path
+
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    UploadFile,
+    status,
+)
+from fastapi.responses import FileResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.servicos.notificacoes import notificar
@@ -16,14 +28,48 @@ from app.crud.chamados import (
     registrar_evento,
 )
 from app.db.sessao import obter_sessao
-from app.models.modelos import Chamado, ChamadoMensagem, Unidade, Usuario
+from app.models.modelos import Chamado, ChamadoFoto, ChamadoMensagem, Unidade, Usuario
 from app.routers.autenticacao import usuario_atual
 from app.routers.admin import exigir_admin
-from app.schemas.chamados import ChamadoEntrada, ChamadoSaida, StatusEntrada
+from app.schemas.chamados import ChamadoEntrada, ChamadoSaida, FotoSaida, StatusEntrada
 from app.schemas.eventos import EventoSaida
 from app.schemas.mensagens import MensagemEntrada, MensagemSaida
 
 router = APIRouter(prefix="/chamados", tags=["Chamados"])
+
+# Raiz do projeto: app/routers/chamados.py -> sobe dois níveis.
+# Mesmo padrão da Prevenção: servida APENAS por rota autenticada.
+PASTA_FOTOS = Path(__file__).resolve().parents[2] / "uploads" / "chamados"
+PASTA_FOTOS.mkdir(parents=True, exist_ok=True)
+
+TAMANHO_MAXIMO_BYTES = 10 * 1024 * 1024  # 10 MB
+
+TIPOS_ACEITOS = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+}
+EXTENSAO_PARA_TIPO = {ext: tipo for tipo, ext in TIPOS_ACEITOS.items()}
+
+
+def proximo_nome_arquivo(chamado_id: int, extensao: str) -> str:
+    """Nome no padrão 1500.jpg, 1500(1).jpg, 1500(2).jpg — sem sobrescrever."""
+    if not (PASTA_FOTOS / f"{chamado_id}{extensao}").exists():
+        return f"{chamado_id}{extensao}"
+    numero = 1
+    while (PASTA_FOTOS / f"{chamado_id}({numero}){extensao}").exists():
+        numero += 1
+    return f"{chamado_id}({numero}){extensao}"
+
+
+def listar_fotos_do_chamado(sessao: Session, chamado_id: int) -> list[ChamadoFoto]:
+    stmt = (
+        select(ChamadoFoto)
+        .where(ChamadoFoto.chamado_id == chamado_id)
+        .order_by(ChamadoFoto.id)
+    )
+    return list(sessao.scalars(stmt))
 
 
 def obter_chamado_permitido(
@@ -97,10 +143,14 @@ def detalhar_chamado(
     usuario: Usuario = Depends(usuario_atual),
     sessao: Session = Depends(obter_sessao),
 ) -> dict:
-    """Detalhe do chamado com o chat (mensagens) e o histórico (eventos)."""
+    """Detalhe do chamado com fotos, chat (mensagens) e histórico (eventos)."""
     chamado = obter_chamado_permitido(chamado_id, usuario, sessao)
     return {
         "chamado": ChamadoSaida.model_validate(chamado),
+        "fotos": [
+            FotoSaida.model_validate(f)
+            for f in listar_fotos_do_chamado(sessao, chamado_id)
+        ],
         "mensagens": [
             MensagemSaida.model_validate(m)
             for m in listar_mensagens_do_chamado(sessao, chamado_id)
@@ -110,6 +160,94 @@ def detalhar_chamado(
             for e in listar_eventos_do_chamado(sessao, chamado_id)
         ],
     }
+
+
+@router.post(
+    "/{chamado_id}/fotos",
+    response_model=FotoSaida,
+    status_code=status.HTTP_201_CREATED,
+)
+async def enviar_foto(
+    chamado_id: int,
+    foto: UploadFile = File(...),
+    usuario: Usuario = Depends(usuario_atual),
+    sessao: Session = Depends(obter_sessao),
+) -> ChamadoFoto:
+    """Anexa uma foto ao chamado (somente quem o abriu, antes de resolvido)."""
+    chamado = obter_chamado_permitido(chamado_id, usuario, sessao)
+    if chamado.usuario_id != usuario.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Somente quem abriu o chamado pode anexar fotos.",
+        )
+    if chamado.status == "resolvido":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Chamado resolvido não recebe novas fotos.",
+        )
+    extensao = TIPOS_ACEITOS.get(foto.content_type or "")
+    if extensao is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Formato não suportado. Envie JPG, PNG, WEBP ou GIF.",
+        )
+    conteudo = await foto.read()
+    if len(conteudo) > TAMANHO_MAXIMO_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="A foto excede o limite de 10 MB.",
+        )
+    nome_arquivo = proximo_nome_arquivo(chamado_id, extensao)
+    (PASTA_FOTOS / nome_arquivo).write_bytes(conteudo)
+    registro = ChamadoFoto(
+        chamado_id=chamado_id,
+        nome_arquivo=nome_arquivo,
+        nome_original=(foto.filename or "")[:255] or None,
+        enviada_por=usuario.id,
+    )
+    sessao.add(registro)
+    sessao.commit()
+    sessao.refresh(registro)
+    return registro
+
+
+@router.get("/{chamado_id}/fotos/{nome_arquivo}")
+def baixar_foto(
+    chamado_id: int,
+    nome_arquivo: str,
+    usuario: Usuario = Depends(usuario_atual),
+    sessao: Session = Depends(obter_sessao),
+) -> FileResponse:
+    """Serve a foto apenas ao dono do chamado ou ao admin (rota exige JWT)."""
+    obter_chamado_permitido(chamado_id, usuario, sessao)
+    if "/" in nome_arquivo or "\\" in nome_arquivo or ".." in nome_arquivo:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Nome de arquivo inválido.",
+        )
+    registro = sessao.scalar(
+        select(ChamadoFoto).where(
+            ChamadoFoto.chamado_id == chamado_id,
+            ChamadoFoto.nome_arquivo == nome_arquivo,
+        )
+    )
+    if registro is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Foto não encontrada.",
+        )
+    caminho = PASTA_FOTOS / nome_arquivo
+    if not caminho.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Arquivo não encontrado no servidor.",
+        )
+    tipo = EXTENSAO_PARA_TIPO.get(caminho.suffix.lower(), "application/octet-stream")
+    return FileResponse(
+        caminho,
+        media_type=tipo,
+        filename=registro.nome_original or nome_arquivo,
+    )
 
 
 @router.post("/{chamado_id}/mensagens", response_model=MensagemSaida)

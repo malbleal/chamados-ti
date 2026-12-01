@@ -43,6 +43,13 @@
 
         <label for="descricao">Descrição</label>
         <textarea id="descricao" rows="4" required></textarea>
+
+        <label for="foto-camera">Tirar foto (opcional)</label>
+        <input type="file" id="foto-camera" accept="image/*" capture="environment">
+        <label for="foto-galeria">Ou escolher da galeria</label>
+        <input type="file" id="foto-galeria" accept="image/jpeg,image/png,image/webp,image/gif">
+        <img id="preview-foto" class="oculto" alt="Pré-visualização da foto">
+
         <button type="submit" class="botao-primario">Abrir chamado</button>
         <p class="msg" id="msg-novo"></p>
       </form>
@@ -65,6 +72,9 @@
     <p class="meta" id="detalhe-info"></p>
     <h3>Descrição</h3>
     <p id="detalhe-descricao"></p>
+
+    <h3>Fotos</h3>
+    <div id="detalhe-fotos" class="fotos-chamado"></div>
 
     <form id="form-status-usuario" class="oculto">
       <label for="novo-status-usuario">Alterar status</label>

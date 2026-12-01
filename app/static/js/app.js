@@ -345,15 +345,169 @@ if (formNovo) {
         msgNovo.className = "msg erro";
         return;
       }
-      msgNovo.textContent = "Chamado #" + dados.id + " aberto com sucesso!";
-      msgNovo.className = "msg ok";
+      // O chamado existe; agora a foto pode ser enviada, porque o nome
+      // do arquivo no servidor depende do número do chamado (12.jpg...).
       formNovo.reset();
+      if (fotoChamadoSelecionada) {
+        msgNovo.textContent =
+          "Chamado #" + dados.id + " aberto. Enviando a foto...";
+        msgNovo.className = "msg";
+        try {
+          await enviarFotoDoChamado(dados.id, fotoChamadoSelecionada);
+          msgNovo.textContent =
+            "Chamado #" + dados.id + " aberto com sucesso, com a foto anexada!";
+          msgNovo.className = "msg ok";
+        } catch (erroFoto) {
+          msgNovo.textContent =
+            "Chamado #" + dados.id + " aberto, mas a foto não foi enviada: " +
+            erroFoto.message;
+          msgNovo.className = "msg erro";
+        }
+      } else {
+        msgNovo.textContent = "Chamado #" + dados.id + " aberto com sucesso!";
+        msgNovo.className = "msg ok";
+      }
+      limparFotoChamado();
       carregarMeusChamados();
     } catch (erro) {
       msgNovo.textContent = "Falha de conexão com o servidor.";
       msgNovo.className = "msg erro";
     }
   });
+}
+
+// ---- Fotos em chamados: captura, upload e visualização ----
+// Mesmo padrão da Prevenção: a foto NUNCA é pedida por URL direta;
+// o JavaScript busca cada imagem com o token no cabeçalho e cria um
+// blob local. Quem não tem permissão recebe 403 do servidor.
+// O input com capture="environment" abre a câmera traseira do celular
+// direto pelo sistema, sem salvar cópia na galeria do aparelho.
+const campoCameraChamado = document.getElementById("foto-camera");
+const campoGaleriaChamado = document.getElementById("foto-galeria");
+const previewFotoChamado = document.getElementById("preview-foto");
+let fotoChamadoSelecionada = null; // arquivo escolhido (da câmera ou da galeria)
+let urlPreviewChamado = null; // URL do blob de pré-visualização
+let urlsFotosAbertas = []; // blobs de miniaturas já renderizadas no detalhe
+
+function limparFotoChamado() {
+  fotoChamadoSelecionada = null;
+  if (urlPreviewChamado) {
+    URL.revokeObjectURL(urlPreviewChamado);
+    urlPreviewChamado = null;
+  }
+  if (previewFotoChamado) {
+    previewFotoChamado.classList.add("oculto");
+    previewFotoChamado.removeAttribute("src");
+  }
+}
+
+function mostrarPreviewChamado(arquivo) {
+  if (!previewFotoChamado) return;
+  if (urlPreviewChamado) URL.revokeObjectURL(urlPreviewChamado);
+  urlPreviewChamado = URL.createObjectURL(arquivo);
+  previewFotoChamado.src = urlPreviewChamado;
+  previewFotoChamado.classList.remove("oculto");
+}
+
+if (campoCameraChamado) {
+  campoCameraChamado.addEventListener("change", () => {
+    if (!campoCameraChamado.files.length) return;
+    fotoChamadoSelecionada = campoCameraChamado.files[0];
+    if (campoGaleriaChamado) campoGaleriaChamado.value = "";
+    mostrarPreviewChamado(fotoChamadoSelecionada);
+  });
+}
+
+if (campoGaleriaChamado) {
+  campoGaleriaChamado.addEventListener("change", () => {
+    if (!campoGaleriaChamado.files.length) return;
+    fotoChamadoSelecionada = campoGaleriaChamado.files[0];
+    if (campoCameraChamado) campoCameraChamado.value = "";
+    mostrarPreviewChamado(fotoChamadoSelecionada);
+  });
+}
+
+async function enviarFotoDoChamado(idChamado, arquivo) {
+  const dados = new FormData();
+  dados.append("foto", arquivo);
+  // Sem "Content-Type": quem define multipart é o FormData.
+  const resposta = await fetch("/chamados/" + idChamado + "/fotos", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + localStorage.getItem("token") },
+    body: dados,
+  });
+  if (!resposta.ok) {
+    const erro = await resposta.json().catch(() => ({}));
+    throw new Error(erro.detail || "Não foi possível enviar a foto.");
+  }
+}
+
+async function carregarFotoDeChamado(idChamado, nomeArquivo, img) {
+  try {
+    const resposta = await fetch(
+      "/chamados/" + idChamado + "/fotos/" + encodeURIComponent(nomeArquivo),
+      { headers: cabecalhoAuth() }
+    );
+    if (!resposta.ok) {
+      img.alt = "Foto indisponível.";
+      return;
+    }
+    const blob = await resposta.blob();
+    const url = URL.createObjectURL(blob);
+    urlsFotosAbertas.push(url);
+    img.src = url;
+  } catch (erro) {
+    img.alt = "Foto indisponível.";
+  }
+}
+
+// ---- Visualização ampliada (lightbox) — mesmo recurso da Prevenção ----
+// A miniatura, ao ser tocada, abre em tela cheia a MESMA imagem já
+// baixada (blob), sem nova requisição. Tocar fora da foto fecha.
+let overlayFotoChamado = null;
+
+function abrirFotoAmpliadaChamado(urlFoto) {
+  if (!urlFoto) return;
+  if (!overlayFotoChamado) {
+    overlayFotoChamado = document.createElement("div");
+    overlayFotoChamado.id = "overlay-foto";
+    overlayFotoChamado.addEventListener("click", fecharFotoAmpliadaChamado);
+    document.body.appendChild(overlayFotoChamado);
+  }
+  overlayFotoChamado.textContent = "";
+  const img = document.createElement("img");
+  img.src = urlFoto;
+  img.alt = "Foto do chamado";
+  overlayFotoChamado.appendChild(img);
+  overlayFotoChamado.classList.add("aberto");
+}
+
+function fecharFotoAmpliadaChamado() {
+  if (overlayFotoChamado) overlayFotoChamado.classList.remove("aberto");
+}
+
+function renderizarFotosEm(containerId, idChamado, fotos) {
+  const divFotos = document.getElementById(containerId);
+  if (!divFotos) return;
+  // Libera os blobs da renderização anterior antes de trocar o conteúdo
+  for (const url of urlsFotosAbertas) URL.revokeObjectURL(url);
+  urlsFotosAbertas = [];
+  divFotos.textContent = "";
+  if (!fotos.length) {
+    const p = document.createElement("p");
+    p.className = "sem-foto";
+    p.textContent = "Nenhuma foto anexada.";
+    divFotos.appendChild(p);
+    return;
+  }
+  for (const f of fotos) {
+    const img = document.createElement("img");
+    img.className = "foto-miniatura";
+    img.alt = f.nome_original || "Foto do chamado";
+    img.addEventListener("click", () => abrirFotoAmpliadaChamado(img.src));
+    divFotos.appendChild(img);
+    carregarFotoDeChamado(idChamado, f.nome_arquivo, img);
+  }
 }
 
 // ---- Unidades ativas no formulário de novo chamado ----
@@ -454,6 +608,7 @@ async function abrirDetalhe(id) {
     ]);
     renderizarMensagensEm("detalhe-mensagens", dados.mensagens);
     renderizarEventosEm("detalhe-eventos", dados.eventos);
+    renderizarFotosEm("detalhe-fotos", id, dados.fotos || []);
     mostrarSecao(document.getElementById("secao-detalhe"));
   } catch (erro) {
     // detalhe falhou; a lista continua funcionando
@@ -574,6 +729,7 @@ async function abrirDetalheAdmin(id) {
     ]);
     renderizarMensagensEm("detalhe-mensagens-admin", dados.mensagens);
     renderizarEventosEm("detalhe-eventos-admin", dados.eventos);
+    renderizarFotosEm("detalhe-fotos-admin", id, dados.fotos || []);
     mostrarSecao(document.getElementById("secao-detalhe-admin"));
   } catch (erro) {
     // detalhe falhou; a lista continua funcionando
