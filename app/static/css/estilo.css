@@ -441,3 +441,35 @@ button.botao-link:hover { background: rgba(54, 131, 255, 0.1); }
 .btn-confirmar-recebimento {
   margin-top: 6px;
 }
+
+/* Abas da página de Prevenção */
+.abas-prevencao {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.aba-prevencao {
+  flex: 1;
+  padding: 10px 12px;
+  border: 1px solid rgba(54, 131, 255, 0.35);
+  border-radius: 10px;
+  background: #ffffff;
+  color: #24292f;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.aba-prevencao.ativa {
+  background: #3683ff;
+  border-color: #3683ff;
+  color: #ffffff;
+}
+
+.aba-conteudo {
+  display: none;
+}
+
+.aba-conteudo.ativa {
+  display: block;
+}

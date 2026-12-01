@@ -18,33 +18,44 @@
 </header>
 <main class="lista">
   <section id="secao-prevencao">
-    <h2>Publicações</h2>
-    <p id="msg-prevencao" class="msg"></p>
-    <div class="chamado">
-      <h3>Nova publicação</h3>
-      <form id="form-prevencao">
-        <label for="foto-camera">Tirar foto</label>
-        <input type="file" id="foto-camera" accept="image/*" capture="environment">
-        <label for="foto-galeria">Ou escolher da galeria</label>
-        <input type="file" id="foto-galeria" accept="image/jpeg,image/png,image/webp,image/gif">
-        <img id="preview-foto" class="oculto" alt="Pré-visualização da foto">
-        <label for="descricao-foto">Descrição</label>
-        <textarea id="descricao-foto" rows="3" required
-          placeholder="Descreva o que a foto mostra"></textarea>
-        <label class="opcao-movimentacao">
-          <input type="checkbox" id="checkbox-movimentacao">
-          Movimentação entre unidades (De → Para)
-        </label>
-        <div id="campo-destino" class="oculto">
-          <label for="unidade-destino">Unidade de destino</label>
-          <select id="unidade-destino">
-            <option value="">Carregando unidades...</option>
-          </select>
-        </div>
-        <button type="submit">Publicar</button>
-      </form>
+    <div class="abas-prevencao" role="tablist">
+      <button type="button" class="aba-prevencao" role="tab"
+        data-aba="criar" aria-selected="false">Criar mensagem</button>
+      <button type="button" class="aba-prevencao ativa" role="tab"
+        data-aba="mensagens" aria-selected="true">Mensagens publicadas</button>
     </div>
-    <div id="lista-prevencao"></div>
+    <p id="msg-prevencao" class="msg"></p>
+
+    <section id="aba-criar" class="aba-conteudo" role="tabpanel">
+      <div class="chamado">
+        <h3>Nova publicação</h3>
+        <form id="form-prevencao">
+          <label for="foto-camera">Tirar foto</label>
+          <input type="file" id="foto-camera" accept="image/*" capture="environment">
+          <label for="foto-galeria">Ou escolher da galeria</label>
+          <input type="file" id="foto-galeria" accept="image/jpeg,image/png,image/webp,image/gif">
+          <img id="preview-foto" class="oculto" alt="Pré-visualização da foto">
+          <label for="descricao-foto">Descrição</label>
+          <textarea id="descricao-foto" rows="3" required
+            placeholder="Descreva o que a foto mostra"></textarea>
+          <label class="opcao-movimentacao">
+            <input type="checkbox" id="checkbox-movimentacao">
+            Movimentação entre unidades (De → Para)
+          </label>
+          <div id="campo-destino" class="oculto">
+            <label for="unidade-destino">Unidade de destino</label>
+            <select id="unidade-destino">
+              <option value="">Carregando unidades...</option>
+            </select>
+          </div>
+          <button type="submit">Publicar</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="aba-mensagens" class="aba-conteudo ativa" role="tabpanel">
+      <div id="lista-prevencao"></div>
+    </section>
   </section>
 </main>
 <script src="/static/js/prevencao.js"></script>

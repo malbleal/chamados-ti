@@ -52,6 +52,34 @@ if (btnAtualizarPrevencao) {
   btnAtualizarPrevencao.addEventListener("click", carregarMensagens);
 }
 
+// ---- Abas: Criar mensagem / Mensagens publicadas ----
+// Só uma aba visível por vez; trocar para "Mensagens publicadas"
+// recarrega a lista automaticamente. Ao publicar, o sistema leva
+// o usuário direto para o feed.
+const botoesAba = document.querySelectorAll(".aba-prevencao");
+const secoesAba = {
+  criar: document.getElementById("aba-criar"),
+  mensagens: document.getElementById("aba-mensagens"),
+};
+
+function alternarAba(nome) {
+  botoesAba.forEach((botao) => {
+    const ativo = botao.dataset.aba === nome;
+    botao.classList.toggle("ativa", ativo);
+    botao.setAttribute("aria-selected", ativo ? "true" : "false");
+  });
+  for (const chave in secoesAba) {
+    if (secoesAba[chave]) {
+      secoesAba[chave].classList.toggle("ativa", chave === nome);
+    }
+  }
+  if (nome === "mensagens") carregarMensagens();
+}
+
+botoesAba.forEach((botao) => {
+  botao.addEventListener("click", () => alternarAba(botao.dataset.aba));
+});
+
 // ---- Captura de foto: câmera nativa ou galeria ----
 // O input com capture="environment" abre a câmera traseira do celular
 // direto pelo sistema. A foto tirada ali é entregue apenas ao formulário:
@@ -369,7 +397,8 @@ if (formPrevencao) {
       if (campoDestino) campoDestino.classList.add("oculto");
       if (selectDestino) selectDestino.value = "";
       limparFoto();
-      carregarMensagens();
+      // Leva o usuário para o feed, já recarregando a lista.
+      alternarAba("mensagens");
     } catch (erro) {
       mostrarMsgPrevencao("Falha de conexão com o servidor.", "erro");
     }
