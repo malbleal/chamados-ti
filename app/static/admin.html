@@ -13,7 +13,6 @@
     <strong>Chamados de TI — Painel</strong>
     <span class="acoes">
       <button id="btn-inicio-admin">Chamados</button>
-      <button id="btn-solicitacoes-admin">Solicitações</button>
       <button id="btn-usuarios-admin">Usuários</button>
       <button id="btn-unidades-admin">Unidades</button>
       <button id="btn-historico-admin">Histórico</button>
@@ -52,15 +51,35 @@
     <div id="lista-unidades"></div>
   </section>
 
-  <section class="lista oculto" id="secao-solicitacoes-admin">
-    <h1>Solicitações de cadastro</h1>
-    <p class="dica">Ao aprovar, o usuário é criado com a senha padrão definida no .env e será obrigado a trocá-la no primeiro login.</p>
-    <div id="lista-solicitacoes"></div>
-  </section>
-
   <section class="lista oculto" id="secao-usuarios-admin">
     <h1>Usuários</h1>
-    <p class="dica">Para criar um novo administrador: aprove a solicitação dele em "Solicitações" e depois clique em "Tornar admin" aqui. Para dar acesso ao chat de Prevenção, clique em "Tornar Prevenção".</p>
+    <p class="dica">Apenas a equipe de TI cria e gerencia contas. A matrícula é o identificador único(PK) e não pode ser alterada depois.</p>
+
+    <form id="form-novo-usuario">
+      <h2>Novo usuário</h2>
+      <label for="nova-matricula">Login</label>
+      <input id="nova-matricula" maxlength="50" required>
+      <label for="nova-nome">Nome completo</label>
+      <input id="nova-nome" maxlength="150" required>
+      <label for="nova-cargo">Cargo</label>
+      <input id="nova-cargo" maxlength="120" required>
+      <label for="nova-unidade">Unidade</label>
+      <select id="nova-unidade" required>
+        <option value="">Selecione...</option>
+      </select>
+      <label for="nova-tipo">Tipo de usuário</label>
+      <select id="nova-tipo" required>
+        <option value="comum">Usuário Comum (Fiscal de Loja/Gerente)</option>
+        <option value="prevencao">Prevenção</option>
+        <option value="admin">Administrador (Equipe de TI)</option>
+      </select>
+      <label for="nova-senha">Senha</label>
+      <input id="nova-senha" type="password" minlength="8" maxlength="128" autocomplete="new-password">
+      <p class="dica">8 CARACTERES >>> [ CONTENDO PELO MENOS 1 LETRA E SEM NUMEROS SEQUENCIAIS ]</p>
+      <button type="submit" class="botao-primario">Criar usuário</button>
+      <p class="msg" id="msg-novo-usuario"></p>
+    </form>
+
     <div id="lista-usuarios"></div>
   </section>
 

@@ -13,7 +13,7 @@ from app.crud.unidades import (
 from app.db.sessao import obter_sessao
 from app.models.modelos import Usuario
 from app.routers.autenticacao import usuario_atual
-from app.routers.cadastro import exigir_admin
+from app.routers.admin import exigir_admin
 from app.schemas.unidade import (
     UnidadeAtualizacaoEntrada,
     UnidadeCriacaoEntrada,

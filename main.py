@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.routers import admin, autenticacao, cadastro, chamados, prevencao, unidades
+from app.routers import admin, autenticacao, chamados, prevencao, unidades
 
 app = FastAPI(
     title="PWA de Chamados de TI",
@@ -30,7 +30,6 @@ app.add_middleware(
 )
 
 app.include_router(autenticacao.router)
-app.include_router(cadastro.router)
 app.include_router(chamados.router)
 app.include_router(admin.router)
 app.include_router(unidades.router)

@@ -36,7 +36,13 @@ class Usuario(Base):
     )
     aprovado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
     aprovado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Unidade à qual o colaborador está vinculado (estrutura já existente).
+    # Nulo apenas para contas antigas criadas antes dessa mudança.
+    unidade_id: Mapped[int | None] = mapped_column(
+        ForeignKey("unidades.id"), nullable=True, index=True
+    )
 
+    unidade: Mapped["Unidade | None"] = relationship(back_populates="usuarios")
     chamados: Mapped[list["Chamado"]] = relationship(back_populates="usuario")
     solicitacoes_revisadas: Mapped[list["SolicitacaoCadastro"]] = relationship(
         back_populates="revisor",
@@ -82,6 +88,7 @@ class Unidade(Base):
     )
 
     chamados: Mapped[list["Chamado"]] = relationship(back_populates="unidade")
+    usuarios: Mapped[list["Usuario"]] = relationship(back_populates="unidade")
 
 
 class Chamado(Base):

@@ -53,7 +53,7 @@ function mostrarSecao(secaoAlvo) {
   const secoes = document.querySelectorAll(
     "main.lista, #secao-historico, #secao-detalhe, " +
       "#secao-historico-admin, #secao-unidades-admin, " +
-      "#secao-solicitacoes-admin, #secao-usuarios-admin, #secao-detalhe-admin"
+      "#secao-usuarios-admin, #secao-detalhe-admin"
   );
   for (const secao of secoes) secao.classList.add("oculto");
   if (secaoAlvo) secaoAlvo.classList.remove("oculto");
@@ -115,8 +115,6 @@ function aplicarBloqueioResolvido(status, formId, avisoId) {
 }
 
 // ---- Atualização automática do chat aberto (a cada 5 segundos) ----
-// Antes, a resposta do outro lado só aparecia se você saísse e reabrisse
-// o chamado. Agora o chat se atualiza sozinho enquanto estiver na tela.
 function contextoChatAtivo() {
   const contextos = [
     {
@@ -245,55 +243,6 @@ if (formLogin) {
       }
     } catch (erro) {
       mostrarMsg("Falha de conexão com o servidor.", "erro");
-    }
-  });
-}
-
-// ---- Solicitação de acesso (tela de login) ----
-const btnMostrarSolicitacao = document.getElementById("btn-mostrar-solicitacao");
-const btnVoltarLogin = document.getElementById("btn-voltar-login");
-const formSolicitacao = document.getElementById("form-solicitacao");
-if (btnMostrarSolicitacao && formLogin && formSolicitacao) {
-  btnMostrarSolicitacao.addEventListener("click", () => {
-    formLogin.classList.add("oculto");
-    formSolicitacao.classList.remove("oculto");
-  });
-}
-if (btnVoltarLogin && formLogin && formSolicitacao) {
-  btnVoltarLogin.addEventListener("click", () => {
-    formSolicitacao.classList.add("oculto");
-    formLogin.classList.remove("oculto");
-  });
-}
-if (formSolicitacao) {
-  formSolicitacao.addEventListener("submit", async (evento) => {
-    evento.preventDefault();
-    const msgSol = document.getElementById("msg-solicitacao");
-    msgSol.textContent = "Enviando...";
-    msgSol.className = "msg";
-    try {
-      const resposta = await fetch("/cadastro/solicitacao", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          matricula: document.getElementById("sol-matricula").value.trim(),
-          nome: document.getElementById("sol-nome").value.trim(),
-          cargo: document.getElementById("sol-cargo").value.trim(),
-        }),
-      });
-      const dados = await resposta.json();
-      if (!resposta.ok) {
-        msgSol.textContent = dados.detail || "Não foi possível enviar a solicitação.";
-        msgSol.className = "msg erro";
-        return;
-      }
-      msgSol.textContent =
-        "Solicitação enviada! Aguarde a aprovação do administrador e faça login com a senha inicial.";
-      msgSol.className = "msg ok";
-      formSolicitacao.reset();
-    } catch (erro) {
-      msgSol.textContent = "Falha de conexão com o servidor.";
-      msgSol.className = "msg erro";
     }
   });
 }
@@ -891,6 +840,7 @@ async function alterarUnidade(id, dados) {
       alert(corpo.detail || "Não foi possível atualizar a unidade.");
       return;
     }
+    unidadesCache = null; // recarrega o cache usado nos selects de usuários
     carregarUnidades();
   } catch (erro) {
     alert("Falha de conexão com o servidor.");
@@ -917,6 +867,7 @@ if (formNovaUnidade) {
       }
       msgUnidade.textContent = "Unidade \"" + dados.nome + "\" criada.";
       msgUnidade.className = "msg ok";
+      unidadesCache = null;
       formNovaUnidade.reset();
       carregarUnidades();
     } catch (erro) {
@@ -934,82 +885,45 @@ if (btnUnidadesAdmin) {
   });
 }
 
-// ---- Solicitações de cadastro (admin) ----
-async function carregarSolicitacoes() {
-  const lista = document.getElementById("lista-solicitacoes");
-  if (!lista) return;
+// ---- Usuários: criação, edição, bloqueio e reset de senha (admin) ----
+let unidadesCache = null;
+
+async function obterUnidades() {
+  if (unidadesCache) return unidadesCache;
   try {
-    const resposta = await fetch("/cadastro/pendentes", { headers: cabecalhoAuth() });
-    if (resposta.status === 401 || resposta.status === 403) {
-      window.location.href = "/static/index.html";
-      return;
-    }
-    const pendentes = await resposta.json();
-    lista.textContent = "";
-    if (!pendentes.length) {
-      const p = document.createElement("p");
-      p.textContent = "Nenhuma solicitação pendente.";
-      lista.appendChild(p);
-      return;
-    }
-    for (const s of pendentes) {
-      const div = document.createElement("div");
-      div.className = "chamado";
-      const h3 = document.createElement("h3");
-      h3.textContent = s.nome;
-      div.appendChild(h3);
-      const meta = document.createElement("p");
-      meta.className = "meta";
-      meta.textContent = "Matrícula: " + s.matricula + " · Cargo: " + s.cargo;
-      div.appendChild(meta);
-      const acoes = document.createElement("p");
-      acoes.className = "meta acoes-unidade";
-      const btnAprovar = document.createElement("button");
-      btnAprovar.textContent = "Aprovar";
-      btnAprovar.addEventListener("click", () => revisarSolicitacao(s.id, "aprovar"));
-      const btnRecusar = document.createElement("button");
-      btnRecusar.textContent = "Recusar";
-      btnRecusar.addEventListener("click", () => revisarSolicitacao(s.id, "recusar"));
-      acoes.appendChild(btnAprovar);
-      acoes.appendChild(btnRecusar);
-      div.appendChild(acoes);
-      lista.appendChild(div);
-    }
+    const resposta = await fetch("/unidades", { headers: cabecalhoAuth() });
+    unidadesCache = resposta.ok ? await resposta.json() : [];
   } catch (erro) {
-    lista.textContent = "";
-    const p = document.createElement("p");
-    p.textContent = "Falha ao carregar solicitações.";
-    lista.appendChild(p);
+    unidadesCache = [];
+  }
+  return unidadesCache;
+}
+
+function nomeDoTipo(tipo) {
+  if (tipo === "admin") return "Administrador";
+  if (tipo === "prevencao") return "Prevenção";
+  return "Comum";
+}
+
+function preencherSelectUnidades(select, selecionadaId) {
+  if (!select) return;
+  select.textContent = "";
+  const vazia = document.createElement("option");
+  vazia.value = "";
+  vazia.textContent = "Selecione...";
+  select.appendChild(vazia);
+  for (const u of unidadesCache || []) {
+    // unidades inativas não recebem novos vínculos, mas a unidade atual
+    // do usuário editado precisa aparecer para não sumir do select
+    if (!u.ativa && u.id !== selecionadaId) continue;
+    const opcao = document.createElement("option");
+    opcao.value = u.id;
+    opcao.textContent = u.nome;
+    if (selecionadaId != null && u.id === selecionadaId) opcao.selected = true;
+    select.appendChild(opcao);
   }
 }
 
-async function revisarSolicitacao(id, acao) {
-  try {
-    const resposta = await fetch("/cadastro/" + id + "/" + acao, {
-      method: "POST",
-      headers: cabecalhoAuth(),
-    });
-    const dados = await resposta.json();
-    if (!resposta.ok) {
-      alert(dados.detail || "Não foi possível revisar a solicitação.");
-      return;
-    }
-    alert(dados.mensagem);
-    carregarSolicitacoes();
-  } catch (erro) {
-    alert("Falha de conexão com o servidor.");
-  }
-}
-
-const btnSolicitacoesAdmin = document.getElementById("btn-solicitacoes-admin");
-if (btnSolicitacoesAdmin) {
-  btnSolicitacoesAdmin.addEventListener("click", () => {
-    carregarSolicitacoes();
-    mostrarSecao(document.getElementById("secao-solicitacoes-admin"));
-  });
-}
-
-// ---- Usuários: perfis, administradores e Prevenção (admin) ----
 async function carregarUsuarios() {
   const lista = document.getElementById("lista-usuarios");
   if (!lista) return;
@@ -1019,6 +933,7 @@ async function carregarUsuarios() {
       window.location.href = "/static/index.html";
       return;
     }
+    await obterUnidades();
     const usuarios = await resposta.json();
     lista.textContent = "";
     if (!usuarios.length) {
@@ -1033,23 +948,24 @@ async function carregarUsuarios() {
       const h3 = document.createElement("h3");
       h3.textContent = u.nome;
       div.appendChild(h3);
+
       const meta = document.createElement("p");
       meta.className = "meta";
       meta.textContent =
-        "Matrícula: " + u.matricula +
+        "Login: " + u.matricula +
         (u.cargo ? " · " + u.cargo : "") +
-        (u.is_active ? "" : " · INATIVO");
+        " · Unidade: " + (u.unidade_nome || "—") +
+        (u.is_active ? "" : " · INATIVO") +
+        (u.must_change_password ? " · Caso resete sua senha, a troca é obrigatória no próximo login" : "");
       div.appendChild(meta);
+
       const selo = document.createElement("span");
-      selo.className = "selo " + (u.is_admin ? "em_atendimento" : "fechado");
-      selo.textContent = u.is_admin ? "admin" : "colaborador";
+      selo.className =
+        "selo " +
+        (u.tipo === "admin" ? "em_atendimento" : u.tipo === "prevencao" ? "aberto" : "fechado");
+      selo.textContent = nomeDoTipo(u.tipo);
       div.appendChild(selo);
-      if (u.is_prevencao) {
-        const seloPrevencao = document.createElement("span");
-        seloPrevencao.className = "selo aberto";
-        seloPrevencao.textContent = "prevenção";
-        div.appendChild(seloPrevencao);
-      }
+
       if (u.is_admin) {
         const p = document.createElement("p");
         p.className = "meta";
@@ -1058,24 +974,24 @@ async function carregarUsuarios() {
       } else {
         const acoes = document.createElement("p");
         acoes.className = "meta acoes-unidade";
-        const btnPromover = document.createElement("button");
-        btnPromover.textContent = "Tornar admin";
-        btnPromover.addEventListener("click", () => promoverUsuario(u.id, u.nome));
-        const btnPrevencaoUsuario = document.createElement("button");
-        btnPrevencaoUsuario.textContent = u.is_prevencao
-          ? "Remover Prevenção"
-          : "Tornar Prevenção";
-        btnPrevencaoUsuario.addEventListener("click", () =>
-          definirPrevencao(u.id, u.nome, !u.is_prevencao)
+
+        const btnEditar = document.createElement("button");
+        btnEditar.textContent = "Editar";
+        btnEditar.addEventListener("click", () => alternarFormularioEdicao(u, div));
+        acoes.appendChild(btnEditar);
+
+        const btnBloquear = document.createElement("button");
+        btnBloquear.textContent = u.is_active ? "Bloquear" : "Desbloquear";
+        btnBloquear.addEventListener("click", () =>
+          alternarBloqueio(u.id, u.nome, u.is_active)
         );
-        acoes.appendChild(btnPromover);
-        acoes.appendChild(btnPrevencaoUsuario);
-        // NOVO: botão de reset de senha (volta para a senha padrão do .env)
+        acoes.appendChild(btnBloquear);
+
         const btnResetSenha = document.createElement("button");
         btnResetSenha.textContent = "Resetar senha";
         btnResetSenha.addEventListener("click", () => resetarSenha(u.id, u.nome));
         acoes.appendChild(btnResetSenha);
-        // FIM NOVO
+
         div.appendChild(acoes);
       }
       lista.appendChild(div);
@@ -1088,51 +1004,133 @@ async function carregarUsuarios() {
   }
 }
 
-async function definirPrevencao(id, nome, valor) {
-  const pergunta = valor
-    ? nome + " vai poder publicar no chat de Prevenção. Confirmar?"
-    : "Remover o acesso de " + nome + " ao chat de Prevenção?";
-  if (!confirm(pergunta)) return;
-  try {
-    const resposta = await fetch("/admin/usuarios/" + id + "/prevencao", {
-      method: "POST",
-      headers: cabecalhoAuth(),
-      body: JSON.stringify({ is_prevencao: valor }),
-    });
-    const dados = await resposta.json();
-    if (!resposta.ok) {
-      alert(dados.detail || "Não foi possível atualizar o perfil.");
-      return;
-    }
-    alert(dados.mensagem);
-    carregarUsuarios();
-  } catch (erro) {
-    alert("Falha de conexão com o servidor.");
-  }
-}
-
-async function promoverUsuario(id, nome) {
-  if (!confirm("Tornar " + nome + " administrador? Essa pessoa poderá aprovar cadastros, ver métricas e gerenciar todos os chamados.")) {
+// Formulário de edição embutido no cartão do usuário
+function alternarFormularioEdicao(u, cartao) {
+  const existente = cartao.querySelector(".form-editar-usuario");
+  if (existente) {
+    existente.remove();
     return;
   }
+  const formulario = document.createElement("form");
+  formulario.className = "form-editar-usuario";
+
+  const rotuloMatricula = document.createElement("label");
+  rotuloMatricula.textContent = "Login (não pode ser alterado)";
+  formulario.appendChild(rotuloMatricula);
+  const campoMatricula = document.createElement("input");
+  campoMatricula.value = u.matricula;
+  campoMatricula.disabled = true;
+  formulario.appendChild(campoMatricula);
+
+  const rotuloNome = document.createElement("label");
+  rotuloNome.textContent = "Nome completo";
+  formulario.appendChild(rotuloNome);
+  const campoNome = document.createElement("input");
+  campoNome.maxLength = 150;
+  campoNome.value = u.nome;
+  formulario.appendChild(campoNome);
+
+  const rotuloCargo = document.createElement("label");
+  rotuloCargo.textContent = "Cargo";
+  formulario.appendChild(rotuloCargo);
+  const campoCargo = document.createElement("input");
+  campoCargo.maxLength = 120;
+  campoCargo.value = u.cargo || "";
+  formulario.appendChild(campoCargo);
+
+  const rotuloUnidade = document.createElement("label");
+  rotuloUnidade.textContent = "Unidade";
+  formulario.appendChild(rotuloUnidade);
+  const selectUnidade = document.createElement("select");
+  formulario.appendChild(selectUnidade);
+  preencherSelectUnidades(selectUnidade, u.unidade_id);
+
+  const rotuloTipo = document.createElement("label");
+  rotuloTipo.textContent = "Tipo de usuário";
+  formulario.appendChild(rotuloTipo);
+  const selectTipo = document.createElement("select");
+  for (const opcao of [
+    { valor: "comum", texto: "Usuário Comum (Fiscal de Loja/Gerente)" },
+    { valor: "prevencao", texto: "Prevenção" },
+    { valor: "admin", texto: "Administrador (Equipe de TI)" },
+  ]) {
+    const el = document.createElement("option");
+    el.value = opcao.valor;
+    el.textContent = opcao.texto;
+    if (u.tipo === opcao.valor) el.selected = true;
+    selectTipo.appendChild(el);
+  }
+  formulario.appendChild(selectTipo);
+
+  const botaoSalvar = document.createElement("button");
+  botaoSalvar.type = "submit";
+  botaoSalvar.className = "botao-primario";
+  botaoSalvar.textContent = "Salvar alterações";
+  formulario.appendChild(botaoSalvar);
+
+  const botaoCancelar = document.createElement("button");
+  botaoCancelar.type = "button";
+  botaoCancelar.textContent = "Cancelar";
+  botaoCancelar.addEventListener("click", () => formulario.remove());
+  formulario.appendChild(botaoCancelar);
+
+  formulario.addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    const unidadeId = Number(selectUnidade.value);
+    if (!campoNome.value.trim() || !campoCargo.value.trim() || !unidadeId) {
+      alert("Preencha nome, cargo e unidade.");
+      return;
+    }
+    try {
+      const resposta = await fetch("/admin/usuarios/" + u.id, {
+        method: "PUT",
+        headers: cabecalhoAuth(),
+        body: JSON.stringify({
+          nome: campoNome.value.trim(),
+          cargo: campoCargo.value.trim(),
+          unidade_id: unidadeId,
+          tipo: selectTipo.value,
+        }),
+      });
+      const dados = await resposta.json().catch(() => ({}));
+      if (!resposta.ok) {
+        alert(dados.detail || "Não foi possível salvar as alterações.");
+        return;
+      }
+      alert(dados.mensagem || "Usuário atualizado.");
+      carregarUsuarios();
+    } catch (erro) {
+      alert("Falha de conexão com o servidor.");
+    }
+  });
+
+  cartao.appendChild(formulario);
+}
+
+async function alternarBloqueio(id, nome, ativoAgora) {
+  const acao = ativoAgora ? "bloquear" : "desbloquear";
+  const pergunta = ativoAgora
+    ? "Bloquear o acesso de " + nome + "? A conta deixa de entrar, mas o histórico dele é mantido."
+    : "Desbloquear o acesso de " + nome + "?";
+  if (!confirm(pergunta)) return;
   try {
-    const resposta = await fetch("/admin/usuarios/" + id + "/promover", {
+    const resposta = await fetch("/admin/usuarios/" + id + "/" + acao, {
       method: "POST",
       headers: cabecalhoAuth(),
     });
-    const dados = await resposta.json();
+    const dados = await resposta.json().catch(() => ({}));
     if (!resposta.ok) {
-      alert(dados.detail || "Não foi possível promover o usuário.");
+      alert(dados.detail || "Não foi possível atualizar o acesso.");
       return;
     }
-    alert(dados.mensagem);
+    alert(dados.mensagem || "Acesso atualizado.");
     carregarUsuarios();
   } catch (erro) {
     alert("Falha de conexão com o servidor.");
   }
 }
 
-// NOVO: reset de senha para a senha padrão + troca obrigatória no próximo login
+// Reset de senha para a senha padrão + troca obrigatória no próximo login
 async function resetarSenha(id, nome) {
   if (!confirm("Resetar a senha de " + nome + " para a senha padrão? A pessoa será obrigada a trocá-la no próximo login.")) {
     return;
@@ -1153,11 +1151,59 @@ async function resetarSenha(id, nome) {
     alert("Falha de conexão com o servidor.");
   }
 }
-// FIM NOVO
+
+const formNovoUsuario = document.getElementById("form-novo-usuario");
+if (formNovoUsuario) {
+  formNovoUsuario.addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    const msgUsuario = document.getElementById("msg-novo-usuario");
+    const unidadeId = Number(document.getElementById("nova-unidade").value);
+    if (!unidadeId) {
+      msgUsuario.textContent = "Selecione a unidade do colaborador.";
+      msgUsuario.className = "msg erro";
+      return;
+    }
+    const corpo = {
+      matricula: document.getElementById("nova-matricula").value.trim(),
+      nome: document.getElementById("nova-nome").value.trim(),
+      cargo: document.getElementById("nova-cargo").value.trim(),
+      unidade_id: unidadeId,
+      tipo: document.getElementById("nova-tipo").value,
+    };
+    const senha = document.getElementById("nova-senha").value;
+    if (senha) corpo.senha = senha;
+    msgUsuario.textContent = "Criando...";
+    msgUsuario.className = "msg";
+    try {
+      const resposta = await fetch("/admin/usuarios", {
+        method: "POST",
+        headers: cabecalhoAuth(),
+        body: JSON.stringify(corpo),
+      });
+      const dados = await resposta.json().catch(() => ({}));
+      if (!resposta.ok) {
+        msgUsuario.textContent = dados.detail || "Não foi possível criar o usuário.";
+        msgUsuario.className = "msg erro";
+        return;
+      }
+      msgUsuario.textContent =
+        dados.mensagem ||
+        "Usuário criado! O acesso será feito com a senha definida.";
+      msgUsuario.className = "msg ok";
+      formNovoUsuario.reset();
+      carregarUsuarios();
+    } catch (erro) {
+      msgUsuario.textContent = "Falha de conexão com o servidor.";
+      msgUsuario.className = "msg erro";
+    }
+  });
+}
 
 const btnUsuariosAdmin = document.getElementById("btn-usuarios-admin");
 if (btnUsuariosAdmin) {
-  btnUsuariosAdmin.addEventListener("click", () => {
+  btnUsuariosAdmin.addEventListener("click", async () => {
+    await obterUnidades();
+    preencherSelectUnidades(document.getElementById("nova-unidade"), null);
     carregarUsuarios();
     mostrarSecao(document.getElementById("secao-usuarios-admin"));
   });

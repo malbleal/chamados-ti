@@ -18,7 +18,7 @@ from app.crud.chamados import (
 from app.db.sessao import obter_sessao
 from app.models.modelos import Chamado, ChamadoMensagem, Unidade, Usuario
 from app.routers.autenticacao import usuario_atual
-from app.routers.cadastro import exigir_admin
+from app.routers.admin import exigir_admin
 from app.schemas.chamados import ChamadoEntrada, ChamadoSaida, StatusEntrada
 from app.schemas.eventos import EventoSaida
 from app.schemas.mensagens import MensagemEntrada, MensagemSaida

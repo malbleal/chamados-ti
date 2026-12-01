@@ -1,19 +1,39 @@
+# app/routers/admin.py
 """Rotas administrativas: configuração (chave -> valor), gestão de usuários e métricas."""
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import Integer, cast, func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import configuracoes
-from app.core.seguranca import hash_senha
+from app.core.seguranca import hash_senha, validar_nova_senha
 from app.crud.configuracao import definir_valor, listar_configuracoes
+from app.crud.usuarios import buscar_usuario_por_matricula
 from app.db.sessao import obter_sessao
-from app.models.modelos import Chamado, ChamadoEvento, Usuario
-from app.routers.cadastro import exigir_admin
+from app.models.modelos import Chamado, ChamadoEvento, Unidade, Usuario
+from app.routers.autenticacao import usuario_atual
 from app.schemas.configuracao import (
     ConfiguracaoAtualizacaoEntrada,
     ConfiguracaoItemSaida,
 )
 from app.schemas.prevencao import PapelPrevencaoEntrada
+from app.schemas.usuarios import UsuarioAdminAtualizacao, UsuarioAdminCriacao
+
+
+def exigir_admin(usuario: Usuario = Depends(usuario_atual)) -> Usuario:
+    """Proteção extra: só deixa passar administrador.
+
+    Antes morava em app/routers/cadastro.py (que será excluído);
+    chamados.py também a usa e passa a importar daqui.
+    """
+    if not usuario.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Apenas administradores podem fazer isso.",
+        )
+    return usuario
+
 
 # Toda rota deste router exige admin (que por si só já exige JWT válido)
 router = APIRouter(
@@ -45,6 +65,21 @@ def gravar_configuracao(
     return {"mensagem": f"Configurações gravadas: {', '.join(gravadas)}."}
 
 
+def _tipo_do_usuario(usuario: Usuario) -> str:
+    """Deriva o tipo lógico a partir das flags do banco."""
+    if usuario.is_admin:
+        return "admin"
+    if usuario.is_prevencao:
+        return "prevencao"
+    return "comum"
+
+
+def _aplicar_tipo(usuario: Usuario, tipo: str) -> None:
+    """Grava as flags correspondentes ao tipo escolhido."""
+    usuario.is_admin = tipo == "admin"
+    usuario.is_prevencao = tipo == "prevencao"
+
+
 @router.get("/usuarios")
 def listar_usuarios(
     admin: Usuario = Depends(exigir_admin),
@@ -61,9 +96,159 @@ def listar_usuarios(
             "is_admin": u.is_admin,
             "is_prevencao": u.is_prevencao,
             "is_active": u.is_active,
+            "tipo": _tipo_do_usuario(u),
+            "unidade_id": u.unidade_id,
+            "unidade_nome": u.unidade.nome if u.unidade else None,
+            "must_change_password": u.must_change_password,
+            "criado_em": u.criado_em,
         }
         for u in usuarios
     ]
+
+
+@router.post("/usuarios", status_code=status.HTTP_201_CREATED)
+def criar_usuario(
+    dados: UsuarioAdminCriacao,
+    admin: Usuario = Depends(exigir_admin),
+    sessao: Session = Depends(obter_sessao),
+) -> dict:
+    """Cria a conta diretamente pelo admin: matrícula, dados, unidade e tipo.
+
+    Sem senha informada, usa a senha padrão do .env. Em ambos os casos o
+    colaborador é obrigado a trocar a senha no primeiro login.
+    """
+    if buscar_usuario_por_matricula(sessao, dados.matricula) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Já existe um usuário com esse Login.",
+        )
+    unidade = sessao.get(Unidade, dados.unidade_id)
+    if unidade is None or not unidade.ativa:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unidade inválida ou inativa.",
+        )
+
+    senha_inicial = dados.senha or configuracoes.default_password
+    try:
+        validar_nova_senha(senha_inicial, dados.matricula)
+    except ValueError as erro:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(erro))
+
+    novo = Usuario(
+        matricula=dados.matricula,
+        nome=dados.nome,
+        cargo=dados.cargo,
+        senha_hash=hash_senha(senha_inicial),
+        must_change_password=False,
+        is_active=True,
+        unidade_id=unidade.id,
+        aprovado_por=admin.id,
+        aprovado_em=datetime.now(timezone.utc),
+    )
+    _aplicar_tipo(novo, dados.tipo)
+    sessao.add(novo)
+    sessao.commit()
+    sessao.refresh(novo)
+    return {
+        "id": novo.id,
+        "mensagem": (
+            f"Usuário {novo.nome} criado como {_tipo_do_usuario(novo)} "
+            f"na unidade {unidade.nome}. Troca de senha obrigatória no 1º login."
+        ),
+    }
+
+
+@router.put("/usuarios/{usuario_id}")
+def editar_usuario(
+    usuario_id: int,
+    dados: UsuarioAdminAtualizacao,
+    admin: Usuario = Depends(exigir_admin),
+    sessao: Session = Depends(obter_sessao),
+) -> dict:
+    """Edita nome, cargo, unidade, tipo e situação do usuário."""
+    alvo = sessao.get(Usuario, usuario_id)
+    if alvo is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuário não encontrado.",
+        )
+
+    alteracoes = dados.model_dump(exclude_unset=True)
+
+    if "unidade_id" in alteracoes:
+        unidade = sessao.get(Unidade, alteracoes["unidade_id"])
+        if unidade is None or not unidade.ativa:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unidade inválida ou inativa.",
+            )
+        alvo.unidade_id = unidade.id
+
+    if alteracoes.get("tipo"):
+        if alvo.id == admin.id and alteracoes["tipo"] != "admin":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Você não pode remover seu próprio perfil de administrador.",
+            )
+        _aplicar_tipo(alvo, alteracoes["tipo"])
+
+    if alteracoes.get("ativo") is False and alvo.id == admin.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Você não pode bloquear seu próprio acesso.",
+        )
+    if "ativo" in alteracoes and alteracoes["ativo"] is not None:
+        alvo.is_active = alteracoes["ativo"]
+
+    if alteracoes.get("nome"):
+        alvo.nome = alteracoes["nome"]
+    if alteracoes.get("cargo"):
+        alvo.cargo = alteracoes["cargo"]
+
+    sessao.commit()
+    return {"mensagem": f"Usuário {alvo.nome} atualizado."}
+
+
+@router.post("/usuarios/{usuario_id}/bloquear")
+def bloquear_usuario(
+    usuario_id: int,
+    admin: Usuario = Depends(exigir_admin),
+    sessao: Session = Depends(obter_sessao),
+) -> dict:
+    """Impede novos acessos sem excluir a conta nem o histórico."""
+    alvo = sessao.get(Usuario, usuario_id)
+    if alvo is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuário não encontrado.",
+        )
+    if alvo.id == admin.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Você não pode bloquear seu próprio acesso.",
+        )
+    alvo.is_active = False
+    sessao.commit()
+    return {"mensagem": f"{alvo.nome} foi bloqueado e não pode mais entrar."}
+
+
+@router.post("/usuarios/{usuario_id}/desbloquear")
+def desbloquear_usuario(
+    usuario_id: int,
+    admin: Usuario = Depends(exigir_admin),
+    sessao: Session = Depends(obter_sessao),
+) -> dict:
+    """Reativa o acesso de um usuário bloqueado."""
+    alvo = sessao.get(Usuario, usuario_id)
+    if alvo is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuário não encontrado.",
+        )
+    alvo.is_active = True
+    sessao.commit()
+    return {"mensagem": f"Acesso de {alvo.nome} reativado."}
 
 
 @router.post("/usuarios/{usuario_id}/promover")
@@ -115,7 +300,6 @@ def definir_prevencao(
     return {"mensagem": f"{alvo.nome} não é mais usuário de Prevenção."}
 
 
-# NOVO: reset de senha para a senha padrão do .env
 @router.post("/usuarios/{usuario_id}/resetar-senha")
 def resetar_senha_usuario(
     usuario_id: int,
@@ -143,10 +327,9 @@ def resetar_senha_usuario(
             "A pessoa será obrigada a trocar a senha no próximo login."
         )
     }
-# FIM NOVO
 
 
-# ---- Passo C: métricas mensais (abertos e resolvidos por mês) ----
+# ---- Métricas mensais (abertos e resolvidos por mês) ----
 @router.get("/metricas")
 def metricas_mensais(
     ano: int | None = None,

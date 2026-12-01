@@ -28,7 +28,7 @@ def login(dados: LoginEntrada, sessao: Session = Depends(obter_sessao)) -> dict:
     if usuario is None or not verificar_senha(dados.senha, usuario.senha_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Matrícula ou senha incorretas.",
+            detail="Login ou senha incorretas.",
         )
     if not usuario.is_active:
         raise HTTPException(
