@@ -3,7 +3,7 @@
   "short_name": "Chamados",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f4f6f8",
-  "theme_color": "#174ea6",
+  "background_color": "#1621AD",
+  "theme_color": "#1621AD",
   "description": "PWA para abertura e acompanhamento de chamados de TI"
 }

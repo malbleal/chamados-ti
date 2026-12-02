@@ -208,3 +208,33 @@ class Configuracao(Base):
 
     chave: Mapped[str] = mapped_column(String(100), primary_key=True)
     valor: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class Notificacao(Base):
+    """Notificação em-app do sino (Fase 3).
+
+    Distinta do serviço SMTP/webhook: cada linha pertence a UM
+    destinatário e aparece no painel do sino dele. `destino` diz ao
+    frontend para onde levar o clique ("chamado" ou "prevencao") e
+    `referencia_id` guarda o id do conteúdo na origem.
+    """
+
+    __tablename__ = "notificacoes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(
+        ForeignKey("usuarios.id"), nullable=False, index=True
+    )
+    tipo: Mapped[str] = mapped_column(String(50), nullable=False)
+    titulo: Mapped[str] = mapped_column(String(200), nullable=False)
+    conteudo: Mapped[str | None] = mapped_column(Text, nullable=True)
+    destino: Mapped[str] = mapped_column(String(30), default="chamado", nullable=False)
+    referencia_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    lida: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    criado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    usuario: Mapped[Usuario] = relationship()
+
+

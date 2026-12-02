@@ -9,7 +9,7 @@ Regras validadas NO SERVIDOR (não só na tela):
 - Admin de TI: vê todas as mensagens e baixa todas as fotos, mas NÃO
   confirma recebimento — quem confirma é a unidade de destino.
 
-As fotos ficam em <raiz do projeto>/uploads/prevencao e são servidas
+As fotos ficam em /uploads/prevencao e são servidas
 APENAS por rota autenticada — nunca como pasta estática do FastAPI.
 
 Nomenclatura dos arquivos:
@@ -36,6 +36,11 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.crud.notificacoes import (
+    criar_notificacoes,
+    destinatarios_admin,
+    destinatarios_prevencao_da_unidade,
+)
 from app.db.sessao import obter_sessao
 from app.models.modelos import PrevencaoMensagem, Unidade, Usuario
 from app.routers.autenticacao import usuario_atual
@@ -48,7 +53,6 @@ PASTA_FOTOS = Path(__file__).resolve().parents[2] / "uploads" / "prevencao"
 PASTA_FOTOS.mkdir(parents=True, exist_ok=True)
 
 TAMANHO_MAXIMO_BYTES = 10 * 1024 * 1024  # 10 MB
-
 TIPOS_ACEITOS = {
     "image/jpeg": ".jpg",
     "image/png": ".png",
@@ -56,7 +60,6 @@ TIPOS_ACEITOS = {
     "image/gif": ".gif",
 }
 EXTENSAO_PARA_TIPO = {ext: tipo for tipo, ext in TIPOS_ACEITOS.items()}
-
 CARACTERES_PROIBIDOS_WINDOWS = '\\/:*?"<>|'
 
 
@@ -138,18 +141,21 @@ async def publicar_mensagem(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Somente usuários de Prevenção podem publicar.",
         )
+
     texto = (descricao or "").strip()
     if not texto:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="A descrição é obrigatória.",
         )
+
     extensao = TIPOS_ACEITOS.get(foto.content_type or "")
     if extensao is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Formato não suportado. Envie JPG, PNG, WEBP ou GIF.",
         )
+
     conteudo = await foto.read()
     if len(conteudo) > TAMANHO_MAXIMO_BYTES:
         raise HTTPException(
@@ -202,6 +208,7 @@ async def publicar_mensagem(
         prefixo = f"{unidade_origem.nome} para {unidade_destino.nome}"
     nome_arquivo = gerar_nome_foto(extensao, prefixo)
     (PASTA_FOTOS / nome_arquivo).write_bytes(conteudo)
+
     mensagem = PrevencaoMensagem(
         usuario_id=usuario.id,
         descricao=texto,
@@ -213,6 +220,32 @@ async def publicar_mensagem(
     sessao.add(mensagem)
     sessao.commit()
     sessao.refresh(mensagem)
+
+    # Sino (Fase 3): avisa quem pode VER o conteúdo, respeitando o
+    # isolamento. Publicação normal: só os admins (prevenção não vê
+    # publicação alheia). Movimentação: a unidade de destino (que
+    # precisa confirmar o recebimento) e os admins.
+    if eh_movimentacao and unidade_destino is not None:
+        destinatarios = destinatarios_prevencao_da_unidade(
+            sessao, unidade_destino.id
+        ) + destinatarios_admin(sessao)
+        tipo = "prevencao_movimentacao"
+        titulo = f"Movimentação {unidade_origem.nome} para {unidade_destino.nome}"
+    else:
+        destinatarios = destinatarios_admin(sessao)
+        tipo = "prevencao_publicacao"
+        titulo = f"Nova publicação na Prevenção — {usuario.nome}"
+    criar_notificacoes(
+        sessao,
+        destinatarios=destinatarios,
+        tipo=tipo,
+        titulo=titulo,
+        conteudo=texto[:160],
+        destino="prevencao",
+        referencia_id=mensagem.id,
+        excluir_usuario_id=usuario.id,
+    )
+
     return mensagem
 
 
@@ -300,9 +333,40 @@ def confirmar_recebimento(
             status_code=status.HTTP_409_CONFLICT,
             detail="Esta movimentação já foi confirmada como recebida.",
         )
+
     mensagem.recebida = True
     mensagem.recebida_em = func.now()
     mensagem.recebida_por_id = usuario.id
     sessao.commit()
     sessao.refresh(mensagem)
+
+    # Sino (Fase 3): o autor da movimentação e os admins ficam sabendo.
+    autor = sessao.get(Usuario, mensagem.usuario_id)
+    origem = (
+        sessao.get(Unidade, mensagem.unidade_origem_id)
+        if mensagem.unidade_origem_id
+        else None
+    )
+    destino = (
+        sessao.get(Unidade, mensagem.unidade_destino_id)
+        if mensagem.unidade_destino_id
+        else None
+    )
+    rota = (
+        f"{origem.nome} para {destino.nome}"
+        if origem is not None and destino is not None
+        else f"#{mensagem.id}"
+    )
+    criar_notificacoes(
+        sessao,
+        destinatarios=([autor] if autor is not None else [])
+        + destinatarios_admin(sessao),
+        tipo="prevencao_recebimento",
+        titulo=f"Movimentação {rota} recebida",
+        conteudo=f"Recebimento confirmado por {usuario.nome}.",
+        destino="prevencao",
+        referencia_id=mensagem.id,
+        excluir_usuario_id=usuario.id,
+    )
+
     return mensagem

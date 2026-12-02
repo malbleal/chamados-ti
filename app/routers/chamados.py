@@ -27,6 +27,7 @@ from app.crud.chamados import (
     listar_todos_chamados,
     registrar_evento,
 )
+from app.crud.notificacoes import criar_notificacoes, destinatarios_admin
 from app.db.sessao import obter_sessao
 from app.models.modelos import Chamado, ChamadoFoto, ChamadoMensagem, Unidade, Usuario
 from app.routers.autenticacao import usuario_atual
@@ -43,7 +44,6 @@ PASTA_FOTOS = Path(__file__).resolve().parents[2] / "uploads" / "chamados"
 PASTA_FOTOS.mkdir(parents=True, exist_ok=True)
 
 TAMANHO_MAXIMO_BYTES = 10 * 1024 * 1024  # 10 MB
-
 TIPOS_ACEITOS = {
     "image/jpeg": ".jpg",
     "image/png": ".png",
@@ -103,11 +103,14 @@ def abrir_chamado(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Unidade inválida ou inativa.",
         )
+
     chamado = criar_chamado(sessao, usuario.id, dados)
     chamado.unidade_id = dados.unidade_id
     sessao.commit()
     sessao.refresh(chamado)
+
     registrar_evento(sessao, chamado.id, "chamado_aberto", usuario.id)
+
     background_tasks.add_task(
         notificar,
         f"Novo chamado #{chamado.id}: {chamado.titulo}",
@@ -115,6 +118,22 @@ def abrir_chamado(
         f"Categoria: {chamado.categoria}\nUnidade: {unidade.nome}\n"
         f"Descrição: {chamado.descricao}",
     )
+
+    # Sino (Fase 3): a abertura interessa à equipe de TI (admins).
+    criar_notificacoes(
+        sessao,
+        destinatarios=destinatarios_admin(sessao),
+        tipo="chamado_novo",
+        titulo=f"Novo chamado #{chamado.id}: {chamado.titulo}",
+        conteudo=(
+            f"Aberto por {usuario.nome} (matrícula {usuario.matricula}). "
+            f"Categoria: {chamado.categoria} · Unidade: {unidade.nome}"
+        ),
+        destino="chamado",
+        referencia_id=chamado.id,
+        excluir_usuario_id=usuario.id,
+    )
+
     return chamado
 
 
@@ -185,20 +204,24 @@ async def enviar_foto(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Chamado resolvido não recebe novas fotos.",
         )
+
     extensao = TIPOS_ACEITOS.get(foto.content_type or "")
     if extensao is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Formato não suportado. Envie JPG, PNG, WEBP ou GIF.",
         )
+
     conteudo = await foto.read()
     if len(conteudo) > TAMANHO_MAXIMO_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail="A foto excede o limite de 10 MB.",
         )
+
     nome_arquivo = proximo_nome_arquivo(chamado_id, extensao)
     (PASTA_FOTOS / nome_arquivo).write_bytes(conteudo)
+
     registro = ChamadoFoto(
         chamado_id=chamado_id,
         nome_arquivo=nome_arquivo,
@@ -272,7 +295,28 @@ def enviar_mensagem(
                 "Peça ao admin de TI para reabri-lo (mudando o status)."
             ),
         )
-    return adicionar_mensagem(sessao, chamado_id, usuario.id, dados.mensagem)
+
+    mensagem_criada = adicionar_mensagem(sessao, chamado_id, usuario.id, dados.mensagem)
+
+    # Sino (Fase 3): quem recebe é o OUTRO lado da conversa —
+    # a mensagem do dono interessa aos admins; a do admin, ao dono.
+    if usuario.id == chamado.usuario_id:
+        destinatarios = destinatarios_admin(sessao)
+    else:
+        dono = sessao.get(Usuario, chamado.usuario_id)
+        destinatarios = [dono] if dono is not None else []
+    criar_notificacoes(
+        sessao,
+        destinatarios=destinatarios,
+        tipo="chamado_mensagem",
+        titulo=f"Nova mensagem no chamado #{chamado.id}",
+        conteudo=f"{usuario.nome}: {mensagem_criada.mensagem[:160]}",
+        destino="chamado",
+        referencia_id=chamado.id,
+        excluir_usuario_id=usuario.id,
+    )
+
+    return mensagem_criada
 
 
 @router.post("/{chamado_id}/status", response_model=ChamadoSaida)
@@ -289,15 +333,34 @@ def mudar_status(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Chamado não encontrado."
         )
+
     status_antigo = chamado.status
     try:
         resultado = alterar_status(sessao, chamado, dados.novo_status, admin.id)
     except ValueError as erro:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(erro))
+
     background_tasks.add_task(
         notificar,
         f"Chamado #{chamado.id}: status alterado",
         f'"{chamado.titulo}" passou de "{status_antigo}" para "{resultado.status}" '
         f"por {admin.nome}.",
     )
+
+    # Sino (Fase 3): a mudança de status interessa ao dono do chamado.
+    dono = sessao.get(Usuario, resultado.usuario_id)
+    criar_notificacoes(
+        sessao,
+        destinatarios=[dono] if dono is not None else [],
+        tipo="chamado_status",
+        titulo=f"Chamado #{resultado.id}: {resultado.status}",
+        conteudo=(
+            f'"{resultado.titulo}" passou de "{status_antigo}" para '
+            f'"{resultado.status}" por {admin.nome}.'
+        ),
+        destino="chamado",
+        referencia_id=resultado.id,
+        excluir_usuario_id=admin.id,
+    )
+
     return resultado

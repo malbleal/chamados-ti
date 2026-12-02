@@ -46,6 +46,52 @@ h3 { margin: 16px 0 8px; }
 .card h1 { color: var(--marinho); }
 .card p { font-size: 0.9rem; line-height: 1.45; }
 
+/* ---- Tela de login com a marca ---- */
+.card-login {
+  max-width: 430px;
+  text-align: center;
+  padding: 32px 30px 26px;
+}
+.login-logo {
+  width: min(250px, 72%);
+  height: auto;
+  display: block;
+  margin: 0 auto 10px;
+  filter: drop-shadow(0 10px 22px rgba(4, 10, 60, 0.5));
+}
+.login-subtitulo {
+  margin: 0 0 18px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: var(--azul-royal);
+}
+.card-login form { text-align: left; }
+
+/* Personagem Raimundinho: só na tela de login, discreto */
+.login-mascote {
+  position: fixed;
+  bottom: 0;
+  right: max(2vw, 12px);
+  width: clamp(150px, 20vw, 270px);
+  height: auto;
+  pointer-events: none;
+  z-index: 1;
+  filter: drop-shadow(0 14px 26px rgba(4, 10, 60, 0.45));
+}
+@media (max-width: 700px) {
+  .login-mascote { display: none; }
+}
+
+/* Logo no card de trocar senha */
+.logo-card {
+  width: 190px;
+  height: auto;
+  display: block;
+  margin: 0 auto 12px;
+  filter: drop-shadow(0 8px 18px rgba(4, 10, 60, 0.35));
+}
+
 label {
   display: block;
   margin: 12px 0 4px;
@@ -146,6 +192,34 @@ button.botao-link:hover { background: rgba(54, 131, 255, 0.1); }
 }
 .topo button:hover { background: var(--laranja); border-color: var(--laranja); }
 .topo .acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---- Marca no cabeçalho (logo + nome) ---- */
+.marca {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.marca-logo {
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 6px rgba(4, 10, 60, 0.45));
+}
+.marca-texto {
+  font-size: 1.02rem;
+  letter-spacing: 0.2px;
+  line-height: 1.2;
+}
+.marca-texto small {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--laranja);
+}
 
 /* ---- Listagens ---- */
 .lista { max-width: 760px; margin: 26px auto; padding: 0 16px; }
