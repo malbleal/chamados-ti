@@ -3,9 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Painel — Chamados de TI</title>
+  <title>Painel — Controle Raimundinho</title>
   <link rel="manifest" href="/static/manifest.json">
   <meta name="theme-color" content="#1621AD">
+  <link rel="icon" type="image/png" href="/static/img/Favicon_Raimundinho.png">
+  <link rel="apple-touch-icon" href="/static/img/Favicon_Raimundinho.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Controle Raimundinho">
   <link rel="stylesheet" href="/static/css/estilo.css">
 </head>
 <body>
@@ -58,32 +64,41 @@
     <h1>Usuários</h1>
     <p class="dica">Apenas a equipe de TI cria e gerencia contas. A matrícula é o identificador único(PK) e não pode ser alterada depois.</p>
 
-    <form id="form-novo-usuario">
-      <h2>Novo usuário</h2>
-      <label for="nova-matricula">Login</label>
-      <input id="nova-matricula" maxlength="50" required>
-      <label for="nova-nome">Nome completo</label>
-      <input id="nova-nome" maxlength="150" required>
-      <label for="nova-cargo">Cargo</label>
-      <input id="nova-cargo" maxlength="120" required>
-      <label for="nova-unidade">Unidade</label>
-      <select id="nova-unidade" required>
-        <option value="">Selecione...</option>
-      </select>
-      <label for="nova-tipo">Tipo de usuário</label>
-      <select id="nova-tipo" required>
-        <option value="comum">Usuário Comum (Fiscal de Loja/Gerente)</option>
-        <option value="prevencao">Prevenção</option>
-        <option value="admin">Administrador (Equipe de TI)</option>
-      </select>
-      <label for="nova-senha">Senha</label>
-      <input id="nova-senha" type="password" minlength="8" maxlength="128" autocomplete="new-password">
-      <p class="dica">8 CARACTERES >>> [ CONTENDO PELO MENOS 1 LETRA E SEM NUMEROS SEQUENCIAIS ]</p>
-      <button type="submit" class="botao-primario">Criar usuário</button>
-      <p class="msg" id="msg-novo-usuario"></p>
-    </form>
+    <div class="abas-prevencao" role="tablist">
+      <button type="button" class="aba-prevencao ativa" data-aba="lista" role="tab" aria-selected="true">Usuários</button>
+      <button type="button" class="aba-prevencao" data-aba="novo" role="tab" aria-selected="false">Novo usuário</button>
+    </div>
 
-    <div id="lista-usuarios"></div>
+    <div id="aba-lista-usuarios" class="aba-conteudo ativa" role="tabpanel">
+      <div id="lista-usuarios"></div>
+    </div>
+
+    <div id="aba-novo-usuario" class="aba-conteudo" role="tabpanel">
+      <form id="form-novo-usuario">
+        <h2>Novo usuário</h2>
+        <label for="nova-matricula">Login</label>
+        <input id="nova-matricula" maxlength="50" required>
+        <label for="nova-nome">Nome completo</label>
+        <input id="nova-nome" maxlength="150" required>
+        <label for="nova-cargo">Cargo</label>
+        <input id="nova-cargo" maxlength="120" required>
+        <label for="nova-unidade">Unidade</label>
+        <select id="nova-unidade" required>
+          <option value="">Selecione...</option>
+        </select>
+        <label for="nova-tipo">Tipo de usuário</label>
+        <select id="nova-tipo" required>
+          <option value="comum">Usuário Comum (Fiscal de Loja/Gerente)</option>
+          <option value="prevencao">Prevenção</option>
+          <option value="admin">Administrador (Equipe de TI)</option>
+        </select>
+        <label for="nova-senha">Senha</label>
+        <input id="nova-senha" type="password" minlength="8" maxlength="128" autocomplete="new-password">
+        <p class="dica">8 CARACTERES >>> [ CONTENDO PELO MENOS 1 LETRA E SEM NUMEROS SEQUENCIAIS ]</p>
+        <button type="submit" class="botao-primario">Criar usuário</button>
+        <p class="msg" id="msg-novo-usuario"></p>
+      </form>
+    </div>
   </section>
 
   <section class="chat oculto" id="secao-detalhe-admin">
@@ -119,5 +134,7 @@
   </section>
 
   <script src="/static/js/app.js" defer></script>
+  <script src="/static/js/notificacoes.js" defer></script>
+  <script src="/static/js/usuarios-abas.js" defer></script>
 </body>
 </html>

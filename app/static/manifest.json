@@ -1,9 +1,13 @@
 ﻿{
-  "name": "Chamados de TI",
-  "short_name": "Chamados",
+  "name": "Controle Raimundinho",
+  "short_name": "Raimundinho",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#1621AD",
   "theme_color": "#1621AD",
-  "description": "PWA para abertura e acompanhamento de chamados de TI"
+  "lang": "pt-BR",
+  "description": "Chamados de TI e Prevenção — Super Raimundinho",
+  "icons": [
+    { "src": "/static/img/Favicon_Raimundinho.png", "sizes": "1254x1254", "type": "image/png", "purpose": "any" }
+  ]
 }

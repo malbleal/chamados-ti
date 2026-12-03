@@ -1388,7 +1388,7 @@ if (formNovoUsuario) {
         dados.mensagem ||
         "Usuário criado! O acesso será feito com a senha definida.";
       msgUsuario.className = "msg ok";
-      formNovoUsuario.reset();
+      alternarAbaUsuarios("lista");
       carregarUsuarios();
     } catch (erro) {
       msgUsuario.textContent = "Falha de conexão com o servidor.";
@@ -1397,13 +1397,37 @@ if (formNovoUsuario) {
   });
 }
 
+// ---- Abas da área de Usuários: lista / novo usuário ----
+// Mesmo padrão das abas da Prevenção: um botão leva ao formulário
+// de criação e o outro volta para a lista; entrar na lista recarrega
+// os usuários automaticamente.
+const botoesAbaUsuarios = document.querySelectorAll(
+  "#secao-usuarios-admin .aba-prevencao"
+);
+const secoesAbaUsuarios = {
+  lista: document.getElementById("aba-lista-usuarios"),
+  novo: document.getElementById("aba-novo-usuario"),
+};
+function alternarAbaUsuarios(nome) {
+  botoesAbaUsuarios.forEach((botao) => {
+    const ativo = botao.dataset.aba === nome;
+    botao.classList.toggle("ativa", ativo);
+    botao.setAttribute("aria-selected", ativo ? "true" : "false");
+  });
+  for (const chave in secoesAbaUsuarios) {
+    if (secoesAbaUsuarios[chave]) {
+      secoesAbaUsuarios[chave].classList.toggle("ativa", chave === nome);
+    }
+  }
+  if (nome === "lista") carregarUsuarios();
+}
 const btnUsuariosAdmin = document.getElementById("btn-usuarios-admin");
 if (btnUsuariosAdmin) {
   btnUsuariosAdmin.addEventListener("click", async () => {
     await obterUnidades();
     preencherSelectUnidades(document.getElementById("nova-unidade"), null);
-    carregarUsuarios();
     mostrarSecao(document.getElementById("secao-usuarios-admin"));
+    alternarAbaUsuarios("lista");
   });
 }
 
