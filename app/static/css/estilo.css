@@ -547,3 +547,26 @@ button.botao-link:hover { background: rgba(54, 131, 255, 0.1); }
 .aba-conteudo.ativa {
   display: block;
 }
+
+/* ---- Legibilidade sobre o fundo azul (painel) ---- */
+.lista > h2,
+.lista > h3,
+.lista > p:not(.dica):not(.msg),
+.lista > div:not(.chamado):not(.aba-conteudo) > p,
+.lista .aba-conteudo > div > p,
+.lista > form:not(#form-novo-usuario) label {
+  color: var(--branco);
+}
+.lista > h2,
+.lista > h3 {
+  text-shadow: 0 1px 3px rgba(4, 10, 60, 0.45);
+}
+/* Mensagens de sucesso/erro sobre o azul (não afeta formulários de fundo claro) */
+.lista > .msg.ok,
+.lista > form:not(#form-novo-usuario) .msg.ok {
+  color: #7dffb8;
+}
+.lista > .msg.erro,
+.lista > form:not(#form-novo-usuario) .msg.erro {
+  color: #ffc2b8;
+}

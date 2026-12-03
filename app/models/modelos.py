@@ -9,6 +9,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -36,13 +37,14 @@ class Usuario(Base):
     )
     aprovado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
     aprovado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     # Unidade à qual o colaborador está vinculado (estrutura já existente).
     # Nulo apenas para contas antigas criadas antes dessa mudança.
     unidade_id: Mapped[int | None] = mapped_column(
         ForeignKey("unidades.id"), nullable=True, index=True
     )
-
     unidade: Mapped["Unidade | None"] = relationship(back_populates="usuarios")
+
     chamados: Mapped[list["Chamado"]] = relationship(back_populates="usuario")
     solicitacoes_revisadas: Mapped[list["SolicitacaoCadastro"]] = relationship(
         back_populates="revisor",
@@ -52,7 +54,6 @@ class Usuario(Base):
 
 class SolicitacaoCadastro(Base):
     __tablename__ = "solicitacoes_cadastro"
-
     __table_args__ = (
         CheckConstraint(
             "status IN ('pendente', 'aprovada', 'recusada')",
@@ -93,7 +94,6 @@ class Unidade(Base):
 
 class Chamado(Base):
     __tablename__ = "chamados"
-
     __table_args__ = (
         CheckConstraint(
             "status IN ('aberto', 'em_atendimento', 'resolvido')",
@@ -184,6 +184,7 @@ class PrevencaoMensagem(Base):
     criado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
     # --- Movimentação entre unidades (Parte B) ---
     # Nulos = publicação normal. Preenchidos = movimentação De -> Para.
     unidade_origem_id: Mapped[int | None] = mapped_column(
@@ -238,3 +239,24 @@ class Notificacao(Base):
     usuario: Mapped[Usuario] = relationship()
 
 
+class IpAutorizado(Base):
+    """IP ou faixa (CIDR) liberada para acessar o sistema.
+
+    `valor` guarda o endereço como o servidor o enxerga: "10.10.20.5"
+    (um IP) ou "10.10.20.0/24" (faixa). A restrição só vale quando a
+    chave `acesso_ip_ativo` da tabela `config` estiver com valor "1".
+    """
+
+    __tablename__ = "ips_autorizados"
+    __table_args__ = (UniqueConstraint("valor", name="uq_ips_autorizados_valor"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    valor: Mapped[str] = mapped_column(String(64), nullable=False)
+    descricao: Mapped[str] = mapped_column(String(200), nullable=False)
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    criado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    criado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+
+    autor: Mapped["Usuario | None"] = relationship(foreign_keys=[criado_por])

@@ -25,6 +25,7 @@
       <button id="btn-usuarios-admin">Usuários</button>
       <button id="btn-unidades-admin">Unidades</button>
       <button id="btn-historico-admin">Histórico</button>
+      <button id="btn-config-admin">Configurações</button>
       <button id="btn-prevencao" class="oculto">Prevenção</button>
       <button id="btn-sair-admin">Sair</button>
     </span>
@@ -101,6 +102,32 @@
     </div>
   </section>
 
+  <section class="lista oculto" id="secao-config-admin">
+    <h1>Configurações</h1>
+    <h2>Acesso por IP</h2>
+    <p class="dica">Cadastre o IP (ex.: 10.10.20.5) ou a faixa (ex.: 10.10.20.0/24) <strong>como o servidor enxerga</strong> cada loja — não o gateway padrão. A lista só vale com a restrição LIGADA. O login continua obrigatório.</p>
+
+    <div id="config-estado" class="chamado"></div>
+
+    <form id="form-novo-ip">
+      <label for="ip-valor">IP ou faixa</label>
+      <input id="ip-valor" maxlength="64" placeholder="10.10.20.0/24" required>
+      <label for="ip-descricao">Descrição</label>
+      <input id="ip-descricao" maxlength="200" placeholder="Ex.: Loja Centro" required>
+      <button type="submit" class="botao-primario">Liberar</button>
+    </form>
+    <p class="msg" id="msg-config"></p>
+
+    <h2>IPs e faixas cadastrados</h2>
+    <div id="lista-ips"></div>
+
+    <h2>Acessos bloqueados recentemente</h2>
+    <p class="dica">Mostra quem tentou entrar e foi barrado desde que o servidor iniciou. Use "Liberar este IP" ou cadastre a faixa inteira da loja.</p>
+    <div id="lista-bloqueados"></div>
+
+    <button type="button" id="btn-atualizar-config">Atualizar</button>
+  </section>
+
   <section class="chat oculto" id="secao-detalhe-admin">
     <h2 id="detalhe-titulo-admin"></h2>
     <p class="meta" id="detalhe-info-admin"></p>
@@ -136,5 +163,6 @@
   <script src="/static/js/app.js" defer></script>
   <script src="/static/js/notificacoes.js" defer></script>
   <script src="/static/js/usuarios-abas.js" defer></script>
+  <script src="/static/js/config-acesso.js" defer></script>
 </body>
 </html>

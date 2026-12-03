@@ -1,9 +1,10 @@
-﻿const CACHE = "chamados-v29";
+﻿const CACHE = "chamados-v30";
 const PRECACHE = [
   "/", "/static/index.html", "/static/chamados.html", "/static/prevencao.html",
   "/static/admin.html", "/static/trocar-senha.html",
   "/static/manifest.json", "/static/css/estilo.css",
-  "/static/js/app.js", "/static/js/prevencao.js", "/static/js/notificacoes.js", "/static/js/usuarios-abas.js",
+  "/static/js/app.js", "/static/js/prevencao.js", "/static/js/notificacoes.js",
+  "/static/js/usuarios-abas.js", "/static/js/config-acesso.js",
   "/static/img/LOGO_REDONDO.png", "/static/img/MSCT_JOINHA.png",
   "/static/img/Favicon_Raimundinho.png"
 ];
