@@ -1,4 +1,5 @@
 ﻿"use strict";
+
 // ---- Service worker (PWA) ----
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/static/sw.js");
@@ -9,6 +10,11 @@ function salvarSessao(resposta, matricula) {
   localStorage.setItem("token", resposta.access_token);
   localStorage.setItem("isAdmin", resposta.is_admin ? "1" : "0");
   localStorage.setItem("isPrevencao", resposta.is_prevencao ? "1" : "0");
+  localStorage.setItem("isGerente", resposta.is_gerente ? "1" : "0");
+  localStorage.setItem(
+    "unidadeId",
+    resposta.unidade_id != null ? String(resposta.unidade_id) : ""
+  );
   // Guardamos a matricula para a regra "a senha nao pode conter a matricula"
   if (matricula) localStorage.setItem("matricula", matricula);
 }
@@ -17,7 +23,19 @@ function esquecerSessao() {
   localStorage.removeItem("token");
   localStorage.removeItem("isAdmin");
   localStorage.removeItem("isPrevencao");
+  localStorage.removeItem("isGerente");
+  localStorage.removeItem("unidadeId");
   localStorage.removeItem("matricula");
+}
+
+// Gerente de Loja: só ajusta a tela (somente leitura). A autorização REAL
+// é sempre do servidor — o backend recusa qualquer escrita que não seja
+// abrir chamado da própria loja.
+function ehGerente() {
+  return (
+    localStorage.getItem("isGerente") === "1" &&
+    localStorage.getItem("isAdmin") !== "1"
+  );
 }
 
 function mostrarMsg(texto, tipo) {
@@ -36,12 +54,46 @@ function esc(texto) {
     .replace(/'/g, "&#39;");
 }
 
+// Erros 422 do FastAPI chegam como lista; só texto simples vai para a tela.
+function textoErro(dados, padrao) {
+  const detalhe = dados && dados.detail;
+  if (typeof detalhe === "string" && detalhe) return detalhe;
+  if (Array.isArray(detalhe) && detalhe.length) {
+    return "Verifique os campos obrigatórios e tente novamente.";
+  }
+  return padrao;
+}
+
 function cabecalhoAuth() {
   return {
     "Content-Type": "application/json",
     Authorization: "Bearer " + localStorage.getItem("token"),
   };
 }
+
+// ---- Tipos de usuário (nomes exibidos em cadastro, edição e listagem) ----
+// "comum" = Fiscal de Loja. Os valores enviados à API continuam os mesmos.
+const TIPOS_USUARIO = [
+  { valor: "comum", texto: "Fiscal de Loja" },
+  { valor: "gerente", texto: "Gerente de Loja" },
+  { valor: "prevencao", texto: "Prevenção" },
+  { valor: "admin", texto: "Administrador (Equipe de TI)" },
+];
+
+function preencherSelectTipos(select, selecionado) {
+  if (!select) return;
+  select.textContent = "";
+  for (const tipo of TIPOS_USUARIO) {
+    const opcao = document.createElement("option");
+    opcao.value = tipo.valor;
+    opcao.textContent = tipo.texto;
+    if (tipo.valor === selecionado) opcao.selected = true;
+    select.appendChild(opcao);
+  }
+}
+
+// Select de tipo do formulário "Novo usuário" (admin)
+preencherSelectTipos(document.getElementById("nova-tipo"), "comum");
 
 // ---- Estado global do chat aberto (uma tela por página) ----
 let chamadoAbertoId = null; // tela do usuário
@@ -106,12 +158,28 @@ function renderizarEventosEm(containerId, eventos) {
 // ---- Bloqueio de mensagens em chamados resolvidos ----
 // Esconde o formulário de mensagem e mostra o aviso quando o chamado
 // está "resolvido"; faz o contrário quando ele é reaberto.
+// Gerente de Loja nunca escreve no chat: o formulário fica sempre oculto
+// e aparece um aviso de somente leitura no lugar.
 function aplicarBloqueioResolvido(status, formId, avisoId) {
   const resolvido = status === "resolvido";
+  const somenteLeitura = ehGerente();
   const form = document.getElementById(formId);
-  if (form) form.classList.toggle("oculto", resolvido);
+  if (form) form.classList.toggle("oculto", resolvido || somenteLeitura);
   const aviso = document.getElementById(avisoId);
-  if (aviso) aviso.classList.toggle("oculto", !resolvido);
+  if (aviso) aviso.classList.toggle("oculto", !resolvido || somenteLeitura);
+
+  if (somenteLeitura && form) {
+    let avisoLeitura = document.getElementById("aviso-somente-leitura");
+    if (!avisoLeitura) {
+      avisoLeitura = document.createElement("p");
+      avisoLeitura.id = "aviso-somente-leitura";
+      avisoLeitura.className = "aviso-bloqueio";
+      avisoLeitura.textContent =
+        "Gerente de Loja: acesso somente leitura. " +
+        "Para tratar deste chamado, fale com a equipe de TI.";
+      form.insertAdjacentElement("afterend", avisoLeitura);
+    }
+  }
 }
 
 // ---- Atualização automática do chat aberto (a cada 5 segundos) ----
@@ -254,11 +322,13 @@ if (formTroca && campoNovaSenha) {
   if (!localStorage.getItem("token")) {
     window.location.href = "/static/index.html";
   }
+
   // Marca as regras ao vivo enquanto o usuário digita
   campoNovaSenha.addEventListener("input", () => {
     senhaAtendeRegras(campoNovaSenha.value);
   });
   senhaAtendeRegras(campoNovaSenha.value);
+
   formTroca.addEventListener("submit", async (evento) => {
     evento.preventDefault();
     const nova = campoNovaSenha.value;
@@ -300,6 +370,11 @@ if (listaChamados) {
   if (!localStorage.getItem("token")) {
     window.location.href = "/static/index.html";
   } else {
+    // Gerente de Loja enxerga todos os chamados da loja dele
+    if (ehGerente() && listaChamados.parentElement) {
+      const tituloLista = listaChamados.parentElement.querySelector("h1");
+      if (tituloLista) tituloLista.textContent = "Chamados da minha loja";
+    }
     carregarMeusChamados();
     carregarUnidadesFormulario();
   }
@@ -321,11 +396,41 @@ if (btnInicio) {
   });
 }
 
+// ---- Campo obrigatório "Seu nome" no formulário de novo chamado ----
+// Quem está fazendo a solicitação; não precisa ser o dono do login.
+// O campo é criado aqui (sem mexer no HTML) e a validação final é do backend.
 const formNovo = document.getElementById("form-novo-chamado");
+if (formNovo && !document.getElementById("seu-nome")) {
+  const rotuloSeuNome = document.createElement("label");
+  rotuloSeuNome.htmlFor = "seu-nome";
+  rotuloSeuNome.textContent = "Seu nome";
+  const campoSeuNome = document.createElement("input");
+  campoSeuNome.id = "seu-nome";
+  campoSeuNome.type = "text";
+  campoSeuNome.maxLength = 150;
+  campoSeuNome.required = true;
+  campoSeuNome.autocomplete = "name";
+  campoSeuNome.placeholder = "Nome de quem está solicitando";
+  formNovo.insertBefore(rotuloSeuNome, formNovo.firstChild);
+  formNovo.insertBefore(campoSeuNome, rotuloSeuNome.nextSibling);
+}
+
 if (formNovo) {
   formNovo.addEventListener("submit", async (evento) => {
     evento.preventDefault();
     const msgNovo = document.getElementById("msg-novo");
+
+    const campoNome = document.getElementById("seu-nome");
+    const solicitanteNome = campoNome
+      ? campoNome.value.trim().replace(/\s+/g, " ")
+      : "";
+    if (!solicitanteNome) {
+      msgNovo.textContent = 'Informe o campo "Seu nome".';
+      msgNovo.className = "msg erro";
+      if (campoNome) campoNome.focus();
+      return;
+    }
+
     msgNovo.textContent = "Enviando...";
     msgNovo.className = "msg";
     try {
@@ -333,6 +438,7 @@ if (formNovo) {
         method: "POST",
         headers: cabecalhoAuth(),
         body: JSON.stringify({
+          solicitante_nome: solicitanteNome,
           titulo: document.getElementById("titulo").value.trim(),
           categoria: document.getElementById("categoria").value,
           unidade_id: Number(document.getElementById("unidade").value),
@@ -341,7 +447,7 @@ if (formNovo) {
       });
       const dados = await resposta.json();
       if (!resposta.ok) {
-        msgNovo.textContent = dados.detail || "Não foi possível abrir o chamado.";
+        msgNovo.textContent = textoErro(dados, "Não foi possível abrir o chamado.");
         msgNovo.className = "msg erro";
         return;
       }
@@ -403,6 +509,7 @@ if (formNovo) {
 const campoCameraChamado = document.getElementById("foto-camera");
 const campoGaleriaChamado = document.getElementById("foto-galeria");
 const previewFotosChamado = document.getElementById("preview-fotos");
+
 let fotosChamadoSelecionadas = []; // arquivos escolhidos, na ordem adicionada
 let urlsPreviewChamado = []; // URL de blob para cada arquivo, mesma ordem
 let urlsFotosAbertas = []; // blobs de miniaturas já renderizadas no detalhe
@@ -422,16 +529,19 @@ function renderizarPreviewChamado() {
   fotosChamadoSelecionadas.forEach((arquivo, indice) => {
     const item = document.createElement("div");
     item.className = "preview-item";
+
     const img = document.createElement("img");
     img.className = "foto-miniatura";
     img.alt = arquivo.name || "Pré-visualização da foto";
     img.src = urlsPreviewChamado[indice].url;
+
     const botao = document.createElement("button");
     botao.type = "button";
     botao.className = "remover-foto";
     botao.textContent = "×";
     botao.setAttribute("aria-label", "Remover foto");
     botao.addEventListener("click", () => removerFotoChamado(indice));
+
     item.appendChild(img);
     item.appendChild(botao);
     previewFotosChamado.appendChild(item);
@@ -461,7 +571,6 @@ if (campoCameraChamado) {
     campoCameraChamado.value = "";
   });
 }
-
 if (campoGaleriaChamado) {
   campoGaleriaChamado.addEventListener("change", () => {
     adicionarFotosChamado(campoGaleriaChamado.files);
@@ -553,19 +662,29 @@ function renderizarFotosEm(containerId, idChamado, fotos) {
 }
 
 // ---- Unidades ativas no formulário de novo chamado ----
+// Gerente de Loja só vê (e só consegue abrir chamado para) a própria loja.
 async function carregarUnidadesFormulario() {
   const select = document.getElementById("unidade");
   if (!select) return;
+  const unidadeFixa = ehGerente()
+    ? Number(localStorage.getItem("unidadeId")) || null
+    : null;
   try {
     const resposta = await fetch("/unidades", { headers: cabecalhoAuth() });
     if (!resposta.ok) return;
     const unidades = await resposta.json();
+    if (unidadeFixa) select.textContent = "";
     for (const u of unidades) {
       if (!u.ativa) continue;
+      if (unidadeFixa && u.id !== unidadeFixa) continue;
       const opcao = document.createElement("option");
       opcao.value = u.id;
       opcao.textContent = u.nome;
       select.appendChild(opcao);
+    }
+    if (unidadeFixa && select.options.length) {
+      select.selectedIndex = 0;
+      select.disabled = true; // valor continua sendo lido pelo JavaScript
     }
   } catch (erro) {
     // sem unidades no select; o backend recusa o chamado sem unidade
@@ -583,14 +702,11 @@ function renderizarChamados(container, itens, vazio, funcaoAbrir) {
   container.innerHTML = itens
     .map(
       (c) => `
-        <div class="chamado" data-id="${c.id}">
-            <h3>#${c.id} — ${esc(c.titulo)}</h3>
-            <p class="meta">
-                ${esc(c.categoria)}${c.unidade_nome ? " · " + esc(c.unidade_nome) : ""} · aberto em ${new Date(c.criado_em).toLocaleString("pt-BR")}
-            </p>
-            <span class="selo ${c.status}">${esc(c.status)}</span>
-        </div>
-        `
+    <div class="chamado" data-id="${c.id}">
+      <h3>#${c.id} — ${esc(c.titulo)}</h3>
+      <p class="meta">${esc(c.categoria)}${c.unidade_nome ? " · " + esc(c.unidade_nome) : ""}${c.solicitante_nome ? " · solicitante: " + esc(c.solicitante_nome) : ""} · aberto em ${new Date(c.criado_em).toLocaleString("pt-BR")}</p>
+      <span class="selo ${esc(c.status)}">${esc(c.status)}</span>
+    </div>`
     )
     .join("");
   container.querySelectorAll(".chamado").forEach((el) =>
@@ -661,6 +777,7 @@ function infoChamado(c) {
   return (
     c.categoria +
     (c.unidade_nome ? " · " + c.unidade_nome : "") +
+    (c.solicitante_nome ? " · solicitante: " + c.solicitante_nome : "") +
     " · status: " +
     c.status
   );
@@ -893,6 +1010,7 @@ async function carregarMetricas() {
       linhaMensagemMetricas(corpo, "Sem dados ainda.");
       return;
     }
+
     // agrupa por ano: { "2026": [ {mes, abertos, resolvidos}, ... ] }
     const porAno = {};
     for (const linha of linhas) {
@@ -905,6 +1023,7 @@ async function carregarMetricas() {
     if (!abaAnoMetricas || !porAno[abaAnoMetricas]) {
       abaAnoMetricas = porAno[anoCorrente] ? anoCorrente : anos[0];
     }
+
     if (abas) {
       abas.textContent = "";
       for (const ano of anos) {
@@ -918,6 +1037,7 @@ async function carregarMetricas() {
         abas.appendChild(btn);
       }
     }
+
     corpo.textContent = "";
     const doAno = [...porAno[abaAnoMetricas]].sort((a, b) => a.mes.localeCompare(b.mes));
     for (const linha of doAno) {
@@ -993,18 +1113,23 @@ async function carregarUnidades() {
     for (const u of unidades) {
       const div = document.createElement("div");
       div.className = "chamado";
+
       const h3 = document.createElement("h3");
       h3.textContent = u.nome;
       div.appendChild(h3);
+
       const selo = document.createElement("span");
       selo.className = "selo " + (u.ativa ? "aberto" : "resolvido");
       selo.textContent = u.ativa ? "ativa" : "inativa";
       div.appendChild(selo);
+
       const acoes = document.createElement("p");
       acoes.className = "meta acoes-unidade";
+
       const btnAtiva = document.createElement("button");
       btnAtiva.textContent = u.ativa ? "Desativar" : "Ativar";
       btnAtiva.addEventListener("click", () => alterarUnidade(u.id, { ativa: !u.ativa }));
+
       const btnRenomear = document.createElement("button");
       btnRenomear.textContent = "Renomear";
       btnRenomear.addEventListener("click", () => {
@@ -1013,6 +1138,7 @@ async function carregarUnidades() {
           alterarUnidade(u.id, { nome: novo.trim() });
         }
       });
+
       acoes.appendChild(btnAtiva);
       acoes.appendChild(btnRenomear);
       div.appendChild(acoes);
@@ -1098,9 +1224,9 @@ async function obterUnidades() {
 }
 
 function nomeDoTipo(tipo) {
+  const encontrado = TIPOS_USUARIO.find((t) => t.valor === tipo);
   if (tipo === "admin") return "Administrador";
-  if (tipo === "prevencao") return "Prevenção";
-  return "Comum";
+  return encontrado ? encontrado.texto : "Fiscal de Loja";
 }
 
 function preencherSelectUnidades(select, selecionadaId) {
@@ -1143,6 +1269,7 @@ async function carregarUsuarios() {
     for (const u of usuarios) {
       const div = document.createElement("div");
       div.className = "chamado";
+
       const h3 = document.createElement("h3");
       h3.textContent = u.nome;
       div.appendChild(h3);
@@ -1160,7 +1287,13 @@ async function carregarUsuarios() {
       const selo = document.createElement("span");
       selo.className =
         "selo " +
-        (u.tipo === "admin" ? "em_atendimento" : u.tipo === "prevencao" ? "aberto" : "fechado");
+        (u.tipo === "admin"
+          ? "em_atendimento"
+          : u.tipo === "prevencao"
+          ? "aberto"
+          : u.tipo === "gerente"
+          ? "resolvido"
+          : "fechado");
       selo.textContent = nomeDoTipo(u.tipo);
       div.appendChild(selo);
 
@@ -1192,6 +1325,7 @@ async function carregarUsuarios() {
 
         div.appendChild(acoes);
       }
+
       lista.appendChild(div);
     }
   } catch (erro) {
@@ -1209,6 +1343,7 @@ function alternarFormularioEdicao(u, cartao) {
     existente.remove();
     return;
   }
+
   const formulario = document.createElement("form");
   formulario.className = "form-editar-usuario";
 
@@ -1247,17 +1382,7 @@ function alternarFormularioEdicao(u, cartao) {
   rotuloTipo.textContent = "Tipo de usuário";
   formulario.appendChild(rotuloTipo);
   const selectTipo = document.createElement("select");
-  for (const opcao of [
-    { valor: "comum", texto: "Usuário Comum (Fiscal de Loja/Gerente)" },
-    { valor: "prevencao", texto: "Prevenção" },
-    { valor: "admin", texto: "Administrador (Equipe de TI)" },
-  ]) {
-    const el = document.createElement("option");
-    el.value = opcao.valor;
-    el.textContent = opcao.texto;
-    if (u.tipo === opcao.valor) el.selected = true;
-    selectTipo.appendChild(el);
-  }
+  preencherSelectTipos(selectTipo, u.tipo);
   formulario.appendChild(selectTipo);
 
   const botaoSalvar = document.createElement("button");
@@ -1292,7 +1417,7 @@ function alternarFormularioEdicao(u, cartao) {
       });
       const dados = await resposta.json().catch(() => ({}));
       if (!resposta.ok) {
-        alert(dados.detail || "Não foi possível salvar as alterações.");
+        alert(textoErro(dados, "Não foi possível salvar as alterações."));
         return;
       }
       alert(dados.mensagem || "Usuário atualizado.");
@@ -1370,6 +1495,7 @@ if (formNovoUsuario) {
     };
     const senha = document.getElementById("nova-senha").value;
     if (senha) corpo.senha = senha;
+
     msgUsuario.textContent = "Criando...";
     msgUsuario.className = "msg";
     try {
@@ -1380,7 +1506,7 @@ if (formNovoUsuario) {
       });
       const dados = await resposta.json().catch(() => ({}));
       if (!resposta.ok) {
-        msgUsuario.textContent = dados.detail || "Não foi possível criar o usuário.";
+        msgUsuario.textContent = textoErro(dados, "Não foi possível criar o usuário.");
         msgUsuario.className = "msg erro";
         return;
       }
@@ -1408,6 +1534,7 @@ const secoesAbaUsuarios = {
   lista: document.getElementById("aba-lista-usuarios"),
   novo: document.getElementById("aba-novo-usuario"),
 };
+
 function alternarAbaUsuarios(nome) {
   botoesAbaUsuarios.forEach((botao) => {
     const ativo = botao.dataset.aba === nome;
@@ -1421,6 +1548,7 @@ function alternarAbaUsuarios(nome) {
   }
   if (nome === "lista") carregarUsuarios();
 }
+
 const btnUsuariosAdmin = document.getElementById("btn-usuarios-admin");
 if (btnUsuariosAdmin) {
   btnUsuariosAdmin.addEventListener("click", async () => {
@@ -1431,12 +1559,13 @@ if (btnUsuariosAdmin) {
   });
 }
 
-// ---- Botão do chat de Prevenção no menu (Prevenção e admin) ----
+// ---- Botão do chat de Prevenção no menu (Prevenção, Gerente e admin) ----
 const btnPrevencao = document.getElementById("btn-prevencao");
 if (btnPrevencao) {
   const podeVer =
     localStorage.getItem("isPrevencao") === "1" ||
-    localStorage.getItem("isAdmin") === "1";
+    localStorage.getItem("isAdmin") === "1" ||
+    ehGerente();
   btnPrevencao.classList.toggle("oculto", !podeVer);
   btnPrevencao.addEventListener("click", () => {
     window.location.href = "/static/prevencao.html";

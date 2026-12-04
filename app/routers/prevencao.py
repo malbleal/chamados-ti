@@ -2,10 +2,13 @@
 """Chat de Prevenção: publicações com foto + descrição + movimentações.
 
 Regras validadas NO SERVIDOR (não só na tela):
-- Usuário comum: sem acesso (403 em todas as rotas).
+- Fiscal de Loja (usuário comum): sem acesso (403 em todas as rotas).
 - Usuário de Prevenção: publica, vê as PRÓPRIAS mensagens e as
   movimentações destinadas à sua unidade (com as quais pode confirmar
   o recebimento e registrar a observação).
+- Gerente de Loja: SOMENTE LEITURA. Vê todas as movimentações em que a
+  sua loja é origem (saída) ou destino (entrada). Não publica, não
+  confirma recebimento e não escreve observação.
 - Admin de TI: vê todas as mensagens e baixa todas as fotos, mas NÃO
   confirma recebimento nem escreve observação — quem faz isso é a
   unidade de destino.
@@ -21,6 +24,7 @@ Nomenclatura dos arquivos:
   data usa travessões e a hora usa "h". Colisões no mesmo minuto ganham
   sufixo (1), (2)... sem sobrescrever arquivos existentes.
 """
+
 from datetime import datetime
 from pathlib import Path
 
@@ -37,6 +41,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.perfis import eh_gerente, exigir_vinculo_da_loja
 from app.crud.notificacoes import (
     criar_notificacoes,
     destinatarios_admin,
@@ -93,12 +98,13 @@ def gerar_nome_foto(extensao: str, prefixo: str | None = None) -> str:
 
 
 def exigir_acesso_prevencao(usuario: Usuario) -> None:
-    """Usuário comum não entra; prevenção e admin passam."""
-    if not usuario.is_prevencao and not usuario.is_admin:
+    """Fiscal de Loja (comum) não entra; prevenção, gerente e admin passam."""
+    if not usuario.is_prevencao and not usuario.is_admin and not eh_gerente(usuario):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Acesso restrito ao chat de Prevenção.",
         )
+    exigir_vinculo_da_loja(usuario)
 
 
 def marcar_permissao_observacao(
@@ -125,16 +131,26 @@ def listar_mensagens(
     sessao: Session = Depends(obter_sessao),
 ) -> list[PrevencaoMensagem]:
     """Prevenção vê as próprias publicações e as movimentações destinadas
-    à sua unidade; admin vê todas."""
+    à sua unidade; Gerente de Loja vê as movimentações da sua loja
+    (entrada e saída); admin vê todas."""
     exigir_acesso_prevencao(usuario)
     stmt = select(PrevencaoMensagem).order_by(PrevencaoMensagem.criado_em.desc())
-    if not usuario.is_admin:
+    if usuario.is_admin:
+        pass
+    elif eh_gerente(usuario):
         stmt = stmt.where(
             or_(
-                PrevencaoMensagem.usuario_id == usuario.id,
+                PrevencaoMensagem.unidade_origem_id == usuario.unidade_id,
                 PrevencaoMensagem.unidade_destino_id == usuario.unidade_id,
             )
         )
+    else:
+        condicoes = [PrevencaoMensagem.usuario_id == usuario.id]
+        # Sem unidade vinculada, "destino == None" casaria com TODAS as
+        # publicações comuns; por isso só entra com unidade definida.
+        if usuario.unidade_id is not None:
+            condicoes.append(PrevencaoMensagem.unidade_destino_id == usuario.unidade_id)
+        stmt = stmt.where(or_(*condicoes))
     mensagens = list(sessao.scalars(stmt))
     for m in mensagens:
         marcar_permissao_observacao(m, usuario)
@@ -148,6 +164,7 @@ def listar_mensagens(
 )
 async def publicar_mensagem(
     descricao: str = Form(...),
+    solicitante_nome: str = Form(...),
     foto: UploadFile = File(...),
     eh_movimentacao: bool = Form(False),
     unidade_destino_id: int | None = Form(None),
@@ -170,6 +187,18 @@ async def publicar_mensagem(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="A descrição é obrigatória.",
+        )
+
+    solicitante = " ".join((solicitante_nome or "").split())
+    if not solicitante:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Informe o campo 'Seu Nome'.",
+        )
+    if len(solicitante) > 150:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="O campo 'Seu Nome' aceita no máximo 150 caracteres.",
         )
 
     extensao = TIPOS_ACEITOS.get(foto.content_type or "")
@@ -234,6 +263,7 @@ async def publicar_mensagem(
 
     mensagem = PrevencaoMensagem(
         usuario_id=usuario.id,
+        solicitante_nome=solicitante,
         descricao=texto,
         foto_arquivo=nome_arquivo,
         foto_nome_original=nome_arquivo,
@@ -278,15 +308,14 @@ def baixar_foto(
     usuario: Usuario = Depends(usuario_atual),
     sessao: Session = Depends(obter_sessao),
 ) -> FileResponse:
-    """Serve a foto ao autor, ao admin ou à unidade de destino (JWT)."""
+    """Serve a foto ao autor, ao admin, à unidade de destino ou ao
+    Gerente de uma das lojas da movimentação (JWT)."""
     exigir_acesso_prevencao(usuario)
-
     if "/" in nome_arquivo or "\\" in nome_arquivo or ".." in nome_arquivo:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Nome de arquivo inválido.",
         )
-
     mensagem = sessao.scalar(
         select(PrevencaoMensagem).where(PrevencaoMensagem.foto_arquivo == nome_arquivo)
     )
@@ -295,13 +324,19 @@ def baixar_foto(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Publicação não encontrada.",
         )
-
+    unidade = usuario.unidade_id
     pode_baixar = (
         mensagem.usuario_id == usuario.id
         or usuario.is_admin
         or (
             usuario.is_prevencao
-            and mensagem.unidade_destino_id == usuario.unidade_id
+            and unidade is not None
+            and mensagem.unidade_destino_id == unidade
+        )
+        or (
+            eh_gerente(usuario)
+            and unidade is not None
+            and unidade in (mensagem.unidade_origem_id, mensagem.unidade_destino_id)
         )
     )
     if not pode_baixar:
@@ -309,14 +344,12 @@ def baixar_foto(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Esta foto não é sua.",
         )
-
     caminho = PASTA_FOTOS / nome_arquivo
     if not caminho.is_file():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Arquivo não encontrado no servidor.",
         )
-
     tipo = EXTENSAO_PARA_TIPO.get(caminho.suffix.lower(), "application/octet-stream")
     return FileResponse(
         caminho,
@@ -340,7 +373,6 @@ def confirmar_recebimento(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Somente a unidade de destino pode confirmar o recebimento.",
         )
-
     mensagem = sessao.get(PrevencaoMensagem, mensagem_id)
     if mensagem is None:
         raise HTTPException(
@@ -362,7 +394,6 @@ def confirmar_recebimento(
             status_code=status.HTTP_409_CONFLICT,
             detail="Esta movimentação já foi confirmada como recebida.",
         )
-
     mensagem.recebida = True
     mensagem.recebida_em = func.now()
     mensagem.recebida_por_id = usuario.id
@@ -420,7 +451,6 @@ def salvar_observacao_recebimento(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Somente a unidade de destino pode registrar a observação.",
         )
-
     mensagem = sessao.get(PrevencaoMensagem, mensagem_id)
     if mensagem is None:
         raise HTTPException(
@@ -440,14 +470,12 @@ def salvar_observacao_recebimento(
             status_code=status.HTTP_409_CONFLICT,
             detail="Confirme o recebimento antes de escrever a observação.",
         )
-
     texto = dados.observacao.strip()
     if not texto:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="A observação não pode ficar em branco.",
         )
-
     mensagem.recebimento_observacao = texto
     sessao.commit()
     sessao.refresh(mensagem)

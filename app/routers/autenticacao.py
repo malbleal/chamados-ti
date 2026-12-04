@@ -1,5 +1,6 @@
 # app/routers/autenticacao.py
 """Rotas de autenticação: login e troca obrigatória de senha."""
+
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -18,6 +19,7 @@ from app.models.modelos import Usuario
 from app.schemas.autenticacao import LoginEntrada, TrocaSenhaEntrada
 
 oauth2_esquema = HTTPBearer()
+
 router = APIRouter(prefix="/auth", tags=["Autenticação"])
 
 
@@ -43,6 +45,9 @@ def login(dados: LoginEntrada, sessao: Session = Depends(obter_sessao)) -> dict:
         "token_type": "bearer",
         "is_admin": usuario.is_admin,
         "is_prevencao": usuario.is_prevencao,
+        # Só para a tela se adaptar; a autorização REAL é sempre do servidor.
+        "is_gerente": bool(usuario.is_gerente) and not usuario.is_admin,
+        "unidade_id": usuario.unidade_id,
         "must_change_password": usuario.must_change_password,
     }
 

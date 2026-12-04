@@ -1,5 +1,6 @@
 # app/routers/admin.py
 """Rotas administrativas: configuração (chave -> valor), gestão de usuários e métricas."""
+
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -66,18 +67,24 @@ def gravar_configuracao(
 
 
 def _tipo_do_usuario(usuario: Usuario) -> str:
-    """Deriva o tipo lógico a partir das flags do banco."""
+    """Deriva o tipo lógico a partir das flags do banco.
+
+    "comum" = Fiscal de Loja; "gerente" = Gerente de Loja.
+    """
     if usuario.is_admin:
         return "admin"
     if usuario.is_prevencao:
         return "prevencao"
+    if usuario.is_gerente:
+        return "gerente"
     return "comum"
 
 
 def _aplicar_tipo(usuario: Usuario, tipo: str) -> None:
-    """Grava as flags correspondentes ao tipo escolhido."""
+    """Grava as flags correspondentes ao tipo escolhido (tipos exclusivos)."""
     usuario.is_admin = tipo == "admin"
     usuario.is_prevencao = tipo == "prevencao"
+    usuario.is_gerente = tipo == "gerente"
 
 
 @router.get("/usuarios")
@@ -95,6 +102,7 @@ def listar_usuarios(
             "cargo": u.cargo,
             "is_admin": u.is_admin,
             "is_prevencao": u.is_prevencao,
+            "is_gerente": u.is_gerente,
             "is_active": u.is_active,
             "tipo": _tipo_do_usuario(u),
             "unidade_id": u.unidade_id,
@@ -122,6 +130,7 @@ def criar_usuario(
             status_code=status.HTTP_409_CONFLICT,
             detail="Já existe um usuário com esse Login.",
         )
+
     unidade = sessao.get(Unidade, dados.unidade_id)
     if unidade is None or not unidade.ativa:
         raise HTTPException(
@@ -175,6 +184,15 @@ def editar_usuario(
         )
 
     alteracoes = dados.model_dump(exclude_unset=True)
+
+    # Gerente de Loja precisa de loja vinculada: sem ela o filtro ficaria vazio.
+    if alteracoes.get("tipo") == "gerente":
+        unidade_final = alteracoes.get("unidade_id") or alvo.unidade_id
+        if unidade_final is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Gerente de Loja precisa estar vinculado a uma unidade.",
+            )
 
     if "unidade_id" in alteracoes:
         unidade = sessao.get(Unidade, alteracoes["unidade_id"])
@@ -270,6 +288,8 @@ def promover_admin(
             detail="Esse usuário já é administrador.",
         )
     alvo.is_admin = True
+    # Tipos são exclusivos: admin deixa de ser Gerente de Loja.
+    alvo.is_gerente = False
     sessao.commit()
     return {"mensagem": f"{alvo.nome} agora é administrador."}
 
@@ -292,6 +312,14 @@ def definir_prevencao(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Administrador já tem acesso a todas as mensagens.",
+        )
+    if alvo.is_gerente and dados.is_prevencao:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Gerente de Loja não pode ser usuário de Prevenção. "
+                "Altere o tipo do usuário antes."
+            ),
         )
     alvo.is_prevencao = dados.is_prevencao
     sessao.commit()
@@ -330,6 +358,8 @@ def resetar_senha_usuario(
 
 
 # ---- Métricas mensais (abertos e resolvidos por mês) ----
+
+
 @router.get("/metricas")
 def metricas_mensais(
     ano: int | None = None,
@@ -390,4 +420,5 @@ def metricas_mensais(
                 "resolvidos": 0,
             }
         totais[chave]["resolvidos"] = int(total)
+
     return [totais[chave] for chave in sorted(totais)]

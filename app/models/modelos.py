@@ -28,6 +28,9 @@ class Usuario(Base):
     # Perfil "Prevenção": acessa chamados e o chat de Prevenção.
     # Admin continua vendo tudo; os dois podem ser falso (usuário comum).
     is_prevencao: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Perfil "Gerente de Loja": SOMENTE LEITURA sobre chamados e movimentações
+    # da própria loja (unidade_id); só cria chamados, sempre para a sua loja.
+    is_gerente: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     criado_em: Mapped[datetime] = mapped_column(
@@ -35,6 +38,7 @@ class Usuario(Base):
     )
     aprovado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
     aprovado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     # Unidade à qual o colaborador está vinculado (estrutura já existente).
     # Nulo apenas para contas antigas criadas antes dessa mudança.
     unidade_id: Mapped[int | None] = mapped_column(
@@ -111,8 +115,11 @@ class Chamado(Base):
     unidade_id: Mapped[int | None] = mapped_column(
         ForeignKey("unidades.id"), nullable=True, index=True
     )
-    unidade: Mapped["Unidade | None"] = relationship(back_populates="chamados")
+    # Nome de quem está fazendo a solicitação (campo "Seu Nome"); não é
+    # necessariamente o nome do usuário logado. Nulo só nos chamados antigos.
+    solicitante_nome: Mapped[str | None] = mapped_column(String(150), nullable=True)
 
+    unidade: Mapped["Unidade | None"] = relationship(back_populates="chamados")
     usuario: Mapped[Usuario] = relationship(back_populates="chamados")
     mensagens: Mapped[list["ChamadoMensagem"]] = relationship(back_populates="chamado")
     eventos: Mapped[list["ChamadoEvento"]] = relationship(back_populates="chamado")
@@ -181,6 +188,10 @@ class PrevencaoMensagem(Base):
     criado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+    # Nome de quem está fazendo a solicitação (campo "Seu Nome"); não é
+    # necessariamente o nome do usuário logado. Nulo só nas publicações antigas.
+    solicitante_nome: Mapped[str | None] = mapped_column(String(150), nullable=True)
 
     # --- Movimentação entre unidades (Parte B) ---
     # Nulos = publicação normal. Preenchidos = movimentação De -> Para.

@@ -16,7 +16,7 @@ class UsuarioAdminCriacao(BaseModel):
     nome: str = Field(min_length=1, max_length=150)
     cargo: str = Field(min_length=1, max_length=120)
     unidade_id: int
-    tipo: Literal["comum", "prevencao", "admin"]
+    tipo: Literal["comum", "gerente", "prevencao", "admin"]
     senha: str | None = Field(default=None, min_length=8, max_length=128)
 
 
@@ -30,5 +30,5 @@ class UsuarioAdminAtualizacao(BaseModel):
     nome: str | None = Field(default=None, min_length=1, max_length=150)
     cargo: str | None = Field(default=None, min_length=1, max_length=120)
     unidade_id: int | None = None
-    tipo: Literal["comum", "prevencao", "admin"] | None = None
+    tipo: Literal["comum", "gerente", "prevencao", "admin"] | None = None
     ativo: bool | None = None

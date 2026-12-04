@@ -1,8 +1,9 @@
 # app/crud/chamados.py
 """Operações de banco para chamados, mensagens e eventos."""
+
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models.modelos import Chamado, ChamadoEvento, ChamadoMensagem
@@ -24,6 +25,24 @@ def listar_chamados_do_usuario(sessao: Session, usuario_id: int) -> list[Chamado
     return list(sessao.scalars(stmt))
 
 
+def listar_chamados_da_loja(
+    sessao: Session, unidade_id: int, usuario_id: int
+) -> list[Chamado]:
+    """Gerente de Loja: todos os chamados da SUA loja (qualquer autor),
+    mais os que ele mesmo abriu. Filtro feito no banco, nunca na tela."""
+    stmt = (
+        select(Chamado)
+        .where(
+            or_(
+                Chamado.unidade_id == unidade_id,
+                Chamado.usuario_id == usuario_id,
+            )
+        )
+        .order_by(Chamado.criado_em.desc())
+    )
+    return list(sessao.scalars(stmt))
+
+
 def listar_todos_chamados(sessao: Session) -> list[Chamado]:
     """Para o painel do admin."""
     stmt = select(Chamado).order_by(Chamado.criado_em.desc())
@@ -38,6 +57,7 @@ def criar_chamado(
         titulo=dados.titulo,
         descricao=dados.descricao,
         categoria=dados.categoria,
+        solicitante_nome=dados.solicitante_nome,
     )
     sessao.add(novo)
     sessao.commit()

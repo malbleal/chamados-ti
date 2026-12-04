@@ -1,5 +1,16 @@
 # app/routers/chamados.py
-"""Rotas de chamados: abertura, listagem, detalhe, chat, status e fotos."""
+"""Rotas de chamados: abertura, listagem, detalhe, chat, status e fotos.
+
+Perfis:
+- Dono do chamado: vê e conversa nos PRÓPRIOS chamados.
+- Admin: vê e gerencia todos.
+- Gerente de Loja: SOMENTE LEITURA. Vê todos os chamados da sua loja
+  (qualquer autor) e pode ABRIR chamados, sempre para a sua loja. Não
+  envia mensagens, não altera status e só anexa fotos em chamado que ele
+  mesmo acabou de abrir.
+"""
+
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import (
@@ -15,12 +26,14 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.perfis import eh_gerente, exigir_vinculo_da_loja
 from app.servicos.notificacoes import notificar
 from app.crud.chamados import (
     adicionar_mensagem,
     alterar_status,
     buscar_chamado_por_id,
     criar_chamado,
+    listar_chamados_da_loja,
     listar_chamados_do_usuario,
     listar_eventos_do_chamado,
     listar_mensagens_do_chamado,
@@ -52,6 +65,10 @@ TIPOS_ACEITOS = {
 }
 EXTENSAO_PARA_TIPO = {ext: tipo for tipo, ext in TIPOS_ACEITOS.items()}
 
+# O fluxo da tela abre o chamado e envia as fotos logo depois. Para o
+# Gerente de Loja (somente leitura), anexar foto só vale nessa janela.
+JANELA_ANEXO_GERENTE = timedelta(minutes=15)
+
 
 def proximo_nome_arquivo(chamado_id: int, extensao: str) -> str:
     """Nome no padrão 1500.jpg, 1500(1).jpg, 1500(2).jpg — sem sobrescrever."""
@@ -75,18 +92,26 @@ def listar_fotos_do_chamado(sessao: Session, chamado_id: int) -> list[ChamadoFot
 def obter_chamado_permitido(
     chamado_id: int, usuario: Usuario, sessao: Session
 ) -> Chamado:
-    """Carrega o chamado e garante que só o dono ou um admin o acessem."""
+    """Carrega o chamado e garante o acesso: dono, admin ou Gerente da loja."""
     chamado = buscar_chamado_por_id(sessao, chamado_id)
     if chamado is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Chamado não encontrado."
         )
-    if chamado.usuario_id != usuario.id and not usuario.is_admin:
+    if usuario.is_admin or chamado.usuario_id == usuario.id:
+        return chamado
+    if eh_gerente(usuario):
+        exigir_vinculo_da_loja(usuario)
+        if chamado.unidade_id == usuario.unidade_id:
+            return chamado
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Este chamado não pertence a você.",
+            detail="Este chamado não pertence à sua loja.",
         )
-    return chamado
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Este chamado não pertence a você.",
+    )
 
 
 @router.post("", response_model=ChamadoSaida, status_code=status.HTTP_201_CREATED)
@@ -96,29 +121,38 @@ def abrir_chamado(
     usuario: Usuario = Depends(usuario_atual),
     sessao: Session = Depends(obter_sessao),
 ) -> Chamado:
-    """Qualquer usuário ativo pode abrir um chamado, sempre com uma unidade."""
+    """Qualquer usuário ativo pode abrir um chamado, sempre com uma unidade.
+
+    Gerente de Loja só abre chamado para a PRÓPRIA loja (validado aqui,
+    não apenas na tela).
+    """
+    if eh_gerente(usuario):
+        exigir_vinculo_da_loja(usuario)
+        if dados.unidade_id != usuario.unidade_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Gerente de Loja só pode abrir chamados para a própria loja.",
+            )
+
     unidade = sessao.get(Unidade, dados.unidade_id)
     if unidade is None or not unidade.ativa:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Unidade inválida ou inativa.",
         )
-
     chamado = criar_chamado(sessao, usuario.id, dados)
     chamado.unidade_id = dados.unidade_id
     sessao.commit()
     sessao.refresh(chamado)
-
     registrar_evento(sessao, chamado.id, "chamado_aberto", usuario.id)
-
     background_tasks.add_task(
         notificar,
         f"Novo chamado #{chamado.id}: {chamado.titulo}",
         f"Aberto por {usuario.nome} (matrícula {usuario.matricula}).\n"
+        f"Solicitante: {chamado.solicitante_nome}\n"
         f"Categoria: {chamado.categoria}\nUnidade: {unidade.nome}\n"
         f"Descrição: {chamado.descricao}",
     )
-
     # Sino (Fase 3): a abertura interessa à equipe de TI (admins).
     criar_notificacoes(
         sessao,
@@ -126,14 +160,14 @@ def abrir_chamado(
         tipo="chamado_novo",
         titulo=f"Novo chamado #{chamado.id}: {chamado.titulo}",
         conteudo=(
-            f"Aberto por {usuario.nome} (matrícula {usuario.matricula}). "
+            f"Solicitante: {chamado.solicitante_nome} "
+            f"(aberto por {usuario.nome}, matrícula {usuario.matricula}). "
             f"Categoria: {chamado.categoria} · Unidade: {unidade.nome}"
         ),
         destino="chamado",
         referencia_id=chamado.id,
         excluir_usuario_id=usuario.id,
     )
-
     return chamado
 
 
@@ -142,6 +176,10 @@ def meus_chamados(
     usuario: Usuario = Depends(usuario_atual),
     sessao: Session = Depends(obter_sessao),
 ) -> list[Chamado]:
+    """Chamados do usuário; para o Gerente de Loja, todos os da sua loja."""
+    if eh_gerente(usuario):
+        exigir_vinculo_da_loja(usuario)
+        return listar_chamados_da_loja(sessao, usuario.unidade_id, usuario.id)
     return listar_chamados_do_usuario(sessao, usuario.id)
 
 
@@ -204,6 +242,18 @@ async def enviar_foto(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Chamado resolvido não recebe novas fotos.",
         )
+    if eh_gerente(usuario):
+        criado_em = chamado.criado_em
+        if criado_em.tzinfo is None:
+            criado_em = criado_em.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) - criado_em > JANELA_ANEXO_GERENTE:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Gerente de Loja tem acesso somente leitura: fotos só podem "
+                    "ser anexadas logo após a abertura do chamado."
+                ),
+            )
 
     extensao = TIPOS_ACEITOS.get(foto.content_type or "")
     if extensao is None:
@@ -211,7 +261,6 @@ async def enviar_foto(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Formato não suportado. Envie JPG, PNG, WEBP ou GIF.",
         )
-
     conteudo = await foto.read()
     if len(conteudo) > TAMANHO_MAXIMO_BYTES:
         raise HTTPException(
@@ -241,7 +290,7 @@ def baixar_foto(
     usuario: Usuario = Depends(usuario_atual),
     sessao: Session = Depends(obter_sessao),
 ) -> FileResponse:
-    """Serve a foto apenas ao dono do chamado ou ao admin (rota exige JWT)."""
+    """Serve a foto ao dono, ao admin ou ao Gerente da loja (rota exige JWT)."""
     obter_chamado_permitido(chamado_id, usuario, sessao)
     if "/" in nome_arquivo or "\\" in nome_arquivo or ".." in nome_arquivo:
         raise HTTPException(
@@ -285,8 +334,15 @@ def enviar_mensagem(
     Chamado resolvido NÃO recebe novas mensagens (de ninguém). A
     reabertura acontece quando o admin muda o status de volta para
     aberto/em_atendimento — aí o chat volta a aceitar mensagens.
+
+    Gerente de Loja é somente leitura: não escreve no chat.
     """
     chamado = obter_chamado_permitido(chamado_id, usuario, sessao)
+    if eh_gerente(usuario):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Gerente de Loja tem acesso somente leitura aos chamados.",
+        )
     if chamado.status == "resolvido":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -295,7 +351,6 @@ def enviar_mensagem(
                 "Peça ao admin de TI para reabri-lo (mudando o status)."
             ),
         )
-
     mensagem_criada = adicionar_mensagem(sessao, chamado_id, usuario.id, dados.mensagem)
 
     # Sino (Fase 3): quem recebe é o OUTRO lado da conversa —
@@ -315,7 +370,6 @@ def enviar_mensagem(
         referencia_id=chamado.id,
         excluir_usuario_id=usuario.id,
     )
-
     return mensagem_criada
 
 
@@ -333,20 +387,17 @@ def mudar_status(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Chamado não encontrado."
         )
-
     status_antigo = chamado.status
     try:
         resultado = alterar_status(sessao, chamado, dados.novo_status, admin.id)
     except ValueError as erro:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(erro))
-
     background_tasks.add_task(
         notificar,
         f"Chamado #{chamado.id}: status alterado",
         f'"{chamado.titulo}" passou de "{status_antigo}" para "{resultado.status}" '
         f"por {admin.nome}.",
     )
-
     # Sino (Fase 3): a mudança de status interessa ao dono do chamado.
     dono = sessao.get(Usuario, resultado.usuario_id)
     criar_notificacoes(
@@ -362,5 +413,4 @@ def mudar_status(
         referencia_id=resultado.id,
         excluir_usuario_id=admin.id,
     )
-
     return resultado

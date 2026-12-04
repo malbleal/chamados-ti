@@ -4,13 +4,21 @@
 // As fotos NUNCA são pedidas por URL direta: o JavaScript busca cada
 // imagem com o token no cabeçalho e cria um blob local. Quem não tem
 // permissão recebe 403 do servidor, mesmo montando o link na mão.
-
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/static/sw.js");
 }
 
 function cabecalhoAuthPrevencao() {
   return { Authorization: "Bearer " + localStorage.getItem("token") };
+}
+
+// Gerente de Loja: só ajusta a tela (somente leitura). A autorização REAL
+// é do servidor, que recusa publicar, confirmar recebimento e observar.
+function ehGerentePrevencao() {
+  return (
+    localStorage.getItem("isGerente") === "1" &&
+    localStorage.getItem("isAdmin") !== "1"
+  );
 }
 
 function mostrarMsgPrevencao(texto, tipo) {
@@ -24,6 +32,8 @@ function sairPrevencao() {
   localStorage.removeItem("token");
   localStorage.removeItem("isAdmin");
   localStorage.removeItem("isPrevencao");
+  localStorage.removeItem("isGerente");
+  localStorage.removeItem("unidadeId");
   localStorage.removeItem("matricula");
   window.location.href = "/static/index.html";
 }
@@ -41,7 +51,7 @@ if (btnSairPrevencao) {
 const btnVoltarChamados = document.getElementById("btn-voltar-chamados");
 if (btnVoltarChamados) {
   btnVoltarChamados.addEventListener("click", () => {
-    // Admin volta para o painel dele; usuário comum, para a tela de chamados.
+    // Admin volta para o painel dele; demais perfis, para a tela de chamados.
     const ehAdmin = localStorage.getItem("isAdmin") === "1";
     window.location.href = ehAdmin
       ? "/static/admin.html"
@@ -81,6 +91,19 @@ function alternarAba(nome) {
 botoesAba.forEach((botao) => {
   botao.addEventListener("click", () => alternarAba(botao.dataset.aba));
 });
+
+// Gerente de Loja só consulta: some a aba "Criar mensagem" e a tela
+// já abre direto no feed da loja.
+if (ehGerentePrevencao()) {
+  botoesAba.forEach((botao) => {
+    if (botao.dataset.aba === "criar") botao.style.display = "none";
+  });
+  if (secoesAba.criar) {
+    secoesAba.criar.classList.remove("ativa");
+    secoesAba.criar.style.display = "none";
+  }
+  alternarAba("mensagens");
+}
 
 // ---- Captura de foto: câmera nativa ou galeria ----
 // O input com capture="environment" abre a câmera traseira do celular
@@ -228,8 +251,8 @@ function fecharFotoAmpliada() {
 }
 
 // ---- Confirmação de recebimento (unidade de destino) ----
-// O botão aparece para quem não é admin; a autorização REAL é do
-// servidor: só o perfil Prevenção da unidade de destino consegue
+// O botão aparece para quem não é admin nem gerente; a autorização REAL
+// é do servidor: só o perfil Prevenção da unidade de destino consegue
 // confirmar — os demais recebem 403 com a mensagem do backend.
 function criarBotaoConfirmar(m) {
   const botao = document.createElement("button");
@@ -356,7 +379,6 @@ function criarCaixaObservacao(m) {
 async function carregarMensagens() {
   const lista = document.getElementById("lista-prevencao");
   if (!lista) return;
-
   try {
     const resposta = await fetch("/prevencao/mensagens", {
       headers: cabecalhoAuthPrevencao(),
@@ -373,19 +395,19 @@ async function carregarMensagens() {
       mostrarMsgPrevencao("Erro ao carregar mensagens.", "erro");
       return;
     }
-
     const mensagens = await resposta.json();
     lista.textContent = "";
-
+    const ehGerente = ehGerentePrevencao();
+    const unidadeDoUsuario = Number(localStorage.getItem("unidadeId")) || null;
     if (!mensagens.length) {
       const p = document.createElement("p");
-      p.textContent = "Nenhuma publicação ainda.";
+      p.textContent = ehGerente
+        ? "Nenhuma movimentação da sua loja ainda."
+        : "Nenhuma publicação ainda.";
       lista.appendChild(p);
       return;
     }
-
     const ehAdmin = localStorage.getItem("isAdmin") === "1";
-
     for (const m of mensagens) {
       const div = document.createElement("div");
       div.className = "publicacao";
@@ -396,13 +418,25 @@ async function carregarMensagens() {
         m.usuario_nome + " · " + new Date(m.criado_em).toLocaleString("pt-BR");
       div.appendChild(meta);
 
+      if (m.solicitante_nome) {
+        const solicitante = document.createElement("p");
+        solicitante.className = "meta";
+        solicitante.textContent = "Solicitante: " + m.solicitante_nome;
+        div.appendChild(solicitante);
+      }
+
       const ehMovimentacao =
         m.unidade_origem_id != null && m.unidade_destino_id != null;
-
       if (ehMovimentacao) {
         const rota = document.createElement("p");
         rota.className = "movimentacao-rota";
+        let prefixoSentido = "";
+        if (ehGerente && unidadeDoUsuario) {
+          if (m.unidade_origem_id === unidadeDoUsuario) prefixoSentido = "Saída — ";
+          else if (m.unidade_destino_id === unidadeDoUsuario) prefixoSentido = "Entrada — ";
+        }
         rota.textContent =
+          prefixoSentido +
           "De: " + (m.unidade_origem_nome || "?") +
           " → Para: " + (m.unidade_destino_nome || "?");
         div.appendChild(rota);
@@ -453,7 +487,7 @@ async function carregarMensagens() {
           }
         }
 
-        if (!m.recebida && !ehAdmin) {
+        if (!m.recebida && !ehAdmin && !ehGerente) {
           div.appendChild(criarBotaoConfirmar(m));
         }
       }
@@ -465,14 +499,52 @@ async function carregarMensagens() {
   }
 }
 
-carregarMensagens();
+// Gerente já carregou o feed ao abrir a aba "mensagens" (acima).
+if (!ehGerentePrevencao()) {
+  carregarMensagens();
+}
 
 const formPrevencao = document.getElementById("form-prevencao");
+
+// ---- Campo obrigatório "Seu nome" no formulário de publicação ----
+// Quem está fazendo a solicitação; não precisa ser o dono do login.
+// O campo é criado aqui (sem mexer no HTML) e a validação final é do backend.
+if (formPrevencao && !document.getElementById("seu-nome")) {
+  const textareaDescricao = document.getElementById("descricao-foto");
+  if (textareaDescricao) {
+    const rotuloSeuNome = document.createElement("label");
+    rotuloSeuNome.htmlFor = "seu-nome";
+    rotuloSeuNome.textContent = "Seu nome";
+    const campoSeuNome = document.createElement("input");
+    campoSeuNome.id = "seu-nome";
+    campoSeuNome.type = "text";
+    campoSeuNome.maxLength = 150;
+    campoSeuNome.required = true;
+    campoSeuNome.autocomplete = "name";
+    campoSeuNome.placeholder = "Nome de quem está solicitando";
+
+    const rotuloDescricao = formPrevencao.querySelector('label[for="descricao-foto"]');
+    const referencia = rotuloDescricao || textareaDescricao;
+    referencia.parentNode.insertBefore(rotuloSeuNome, referencia);
+    referencia.parentNode.insertBefore(campoSeuNome, referencia);
+  }
+}
+
 if (formPrevencao) {
   formPrevencao.addEventListener("submit", async (evento) => {
     evento.preventDefault();
-
     const campoDescricao = document.getElementById("descricao-foto");
+
+    const campoNome = document.getElementById("seu-nome");
+    const solicitanteNome = campoNome
+      ? campoNome.value.trim().replace(/\s+/g, " ")
+      : "";
+    if (!solicitanteNome) {
+      mostrarMsgPrevencao('Informe o campo "Seu nome".', "erro");
+      if (campoNome) campoNome.focus();
+      return;
+    }
+
     if (!fotoSelecionada) {
       mostrarMsgPrevencao(
         "Tire uma foto ou escolha uma da galeria antes de publicar.",
@@ -491,6 +563,7 @@ if (formPrevencao) {
     }
 
     const dados = new FormData();
+    dados.append("solicitante_nome", solicitanteNome);
     dados.append("descricao", campoDescricao.value.trim());
     dados.append("foto", fotoSelecionada);
     dados.append("eh_movimentacao", ehMovimentacao ? "true" : "false");
@@ -507,7 +580,11 @@ if (formPrevencao) {
       });
       if (!resposta.ok) {
         const erro = await resposta.json().catch(() => ({}));
-        mostrarMsgPrevencao(erro.detail || "Não foi possível publicar.", "erro");
+        const detalhe =
+          typeof erro.detail === "string"
+            ? erro.detail
+            : "Não foi possível publicar.";
+        mostrarMsgPrevencao(detalhe, "erro");
         return;
       }
       mostrarMsgPrevencao("Publicação enviada!", "ok");

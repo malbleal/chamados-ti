@@ -1,4 +1,5 @@
 """Schemas Pydantic do chat de Prevenção."""
+
 from datetime import datetime
 
 from pydantic import BaseModel, Field, model_validator
@@ -22,6 +23,8 @@ class PrevencaoMensagemSaida(BaseModel):
     id: int
     usuario_id: int
     usuario_nome: str | None = None
+    # "Seu Nome": quem fez a solicitação (nulo nas publicações antigas).
+    solicitante_nome: str | None = None
     foto_arquivo: str
     foto_nome_original: str | None = None
     descricao: str
@@ -54,6 +57,7 @@ class PrevencaoMensagemSaida(BaseModel):
             "id": dados.id,
             "usuario_id": dados.usuario_id,
             "usuario_nome": usuario.nome if usuario else None,
+            "solicitante_nome": dados.solicitante_nome,
             "foto_arquivo": dados.foto_arquivo,
             "foto_nome_original": dados.foto_nome_original,
             "descricao": dados.descricao,

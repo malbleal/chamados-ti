@@ -1,4 +1,4 @@
-﻿const CACHE = "chamados-v31";
+﻿const CACHE = "chamados-v32";
 const PRECACHE = [
   "/", "/static/index.html", "/static/chamados.html", "/static/prevencao.html",
   "/static/admin.html", "/static/trocar-senha.html",
