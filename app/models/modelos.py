@@ -1,6 +1,5 @@
 """Models SQLAlchemy do sistema de chamados."""
 from datetime import datetime
-
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
@@ -13,7 +12,6 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-
 from app.db.base import Base
 
 
@@ -37,7 +35,6 @@ class Usuario(Base):
     )
     aprovado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
     aprovado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-
     # Unidade à qual o colaborador está vinculado (estrutura já existente).
     # Nulo apenas para contas antigas criadas antes dessa mudança.
     unidade_id: Mapped[int | None] = mapped_column(
@@ -114,8 +111,8 @@ class Chamado(Base):
     unidade_id: Mapped[int | None] = mapped_column(
         ForeignKey("unidades.id"), nullable=True, index=True
     )
-
     unidade: Mapped["Unidade | None"] = relationship(back_populates="chamados")
+
     usuario: Mapped[Usuario] = relationship(back_populates="chamados")
     mensagens: Mapped[list["ChamadoMensagem"]] = relationship(back_populates="chamado")
     eventos: Mapped[list["ChamadoEvento"]] = relationship(back_populates="chamado")
@@ -197,6 +194,8 @@ class PrevencaoMensagem(Base):
     recebida: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     recebida_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     recebida_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    # Observação escrita pela unidade de destino após confirmar o recebimento.
+    recebimento_observacao: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     usuario: Mapped[Usuario] = relationship(foreign_keys=[usuario_id])
     unidade_origem: Mapped["Unidade | None"] = relationship(foreign_keys=[unidade_origem_id])

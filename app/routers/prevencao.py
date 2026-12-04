@@ -5,9 +5,10 @@ Regras validadas NO SERVIDOR (não só na tela):
 - Usuário comum: sem acesso (403 em todas as rotas).
 - Usuário de Prevenção: publica, vê as PRÓPRIAS mensagens e as
   movimentações destinadas à sua unidade (com as quais pode confirmar
-  o recebimento).
+  o recebimento e registrar a observação).
 - Admin de TI: vê todas as mensagens e baixa todas as fotos, mas NÃO
-  confirma recebimento — quem confirma é a unidade de destino.
+  confirma recebimento nem escreve observação — quem faz isso é a
+  unidade de destino.
 
 As fotos ficam em /uploads/prevencao e são servidas
 APENAS por rota autenticada — nunca como pasta estática do FastAPI.
@@ -44,7 +45,7 @@ from app.crud.notificacoes import (
 from app.db.sessao import obter_sessao
 from app.models.modelos import PrevencaoMensagem, Unidade, Usuario
 from app.routers.autenticacao import usuario_atual
-from app.schemas.prevencao import PrevencaoMensagemSaida
+from app.schemas.prevencao import ObservacaoEntrada, PrevencaoMensagemSaida
 
 router = APIRouter(prefix="/prevencao", tags=["Prevenção"])
 
@@ -60,6 +61,7 @@ TIPOS_ACEITOS = {
     "image/gif": ".gif",
 }
 EXTENSAO_PARA_TIPO = {ext: tipo for tipo, ext in TIPOS_ACEITOS.items()}
+
 CARACTERES_PROIBIDOS_WINDOWS = '\\/:*?"<>|'
 
 
@@ -99,6 +101,24 @@ def exigir_acesso_prevencao(usuario: Usuario) -> None:
         )
 
 
+def marcar_permissao_observacao(
+    mensagem: PrevencaoMensagem, usuario: Usuario
+) -> PrevencaoMensagem:
+    """Define `pode_observar`: só a unidade de destino, após o recebimento.
+
+    O atributo é transitório (não vai para o banco); o schema o lê
+    para a tela saber se mostra a caixa de texto editável.
+    """
+    mensagem.pode_observar = bool(
+        usuario.is_prevencao
+        and not usuario.is_admin
+        and mensagem.recebida
+        and mensagem.unidade_destino_id is not None
+        and mensagem.unidade_destino_id == usuario.unidade_id
+    )
+    return mensagem
+
+
 @router.get("/mensagens", response_model=list[PrevencaoMensagemSaida])
 def listar_mensagens(
     usuario: Usuario = Depends(usuario_atual),
@@ -115,7 +135,10 @@ def listar_mensagens(
                 PrevencaoMensagem.unidade_destino_id == usuario.unidade_id,
             )
         )
-    return list(sessao.scalars(stmt))
+    mensagens = list(sessao.scalars(stmt))
+    for m in mensagens:
+        marcar_permissao_observacao(m, usuario)
+    return mensagens
 
 
 @router.post(
@@ -246,7 +269,7 @@ async def publicar_mensagem(
         excluir_usuario_id=usuario.id,
     )
 
-    return mensagem
+    return marcar_permissao_observacao(mensagem, usuario)
 
 
 @router.get("/fotos/{nome_arquivo}")
@@ -257,11 +280,13 @@ def baixar_foto(
 ) -> FileResponse:
     """Serve a foto ao autor, ao admin ou à unidade de destino (JWT)."""
     exigir_acesso_prevencao(usuario)
+
     if "/" in nome_arquivo or "\\" in nome_arquivo or ".." in nome_arquivo:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Nome de arquivo inválido.",
         )
+
     mensagem = sessao.scalar(
         select(PrevencaoMensagem).where(PrevencaoMensagem.foto_arquivo == nome_arquivo)
     )
@@ -270,6 +295,7 @@ def baixar_foto(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Publicação não encontrada.",
         )
+
     pode_baixar = (
         mensagem.usuario_id == usuario.id
         or usuario.is_admin
@@ -283,12 +309,14 @@ def baixar_foto(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Esta foto não é sua.",
         )
+
     caminho = PASTA_FOTOS / nome_arquivo
     if not caminho.is_file():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Arquivo não encontrado no servidor.",
         )
+
     tipo = EXTENSAO_PARA_TIPO.get(caminho.suffix.lower(), "application/octet-stream")
     return FileResponse(
         caminho,
@@ -312,6 +340,7 @@ def confirmar_recebimento(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Somente a unidade de destino pode confirmar o recebimento.",
         )
+
     mensagem = sessao.get(PrevencaoMensagem, mensagem_id)
     if mensagem is None:
         raise HTTPException(
@@ -369,4 +398,57 @@ def confirmar_recebimento(
         excluir_usuario_id=usuario.id,
     )
 
-    return mensagem
+    return marcar_permissao_observacao(mensagem, usuario)
+
+
+@router.post(
+    "/mensagens/{mensagem_id}/observacao",
+    response_model=PrevencaoMensagemSaida,
+)
+def salvar_observacao_recebimento(
+    mensagem_id: int,
+    dados: ObservacaoEntrada,
+    usuario: Usuario = Depends(usuario_atual),
+    sessao: Session = Depends(obter_sessao),
+) -> PrevencaoMensagem:
+    """Unidade de destino registra (ou edita) a observação do recebimento.
+
+    Só vale depois de confirmar o recebimento; admin e autor não escrevem.
+    """
+    if not usuario.is_prevencao or usuario.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Somente a unidade de destino pode registrar a observação.",
+        )
+
+    mensagem = sessao.get(PrevencaoMensagem, mensagem_id)
+    if mensagem is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Publicação não encontrada.",
+        )
+    if (
+        mensagem.unidade_destino_id is None
+        or mensagem.unidade_destino_id != usuario.unidade_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Somente a unidade de destino pode registrar a observação.",
+        )
+    if not mensagem.recebida:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Confirme o recebimento antes de escrever a observação.",
+        )
+
+    texto = dados.observacao.strip()
+    if not texto:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A observação não pode ficar em branco.",
+        )
+
+    mensagem.recebimento_observacao = texto
+    sessao.commit()
+    sessao.refresh(mensagem)
+    return marcar_permissao_observacao(mensagem, usuario)

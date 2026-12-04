@@ -154,7 +154,7 @@ def criar_usuario(
         "id": novo.id,
         "mensagem": (
             f"Usuário {novo.nome} criado como {_tipo_do_usuario(novo)} "
-            f"na unidade {unidade.nome}. Troca de senha obrigatória no 1º login."
+            f"na unidade {unidade.nome}."
         ),
     }
 

@@ -1,13 +1,19 @@
 """Schemas Pydantic do chat de Prevenção."""
 from datetime import datetime
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 
 class PapelPrevencaoEntrada(BaseModel):
     """Corpo usado pelo admin para marcar/desmarcar o perfil Prevenção."""
 
     is_prevencao: bool
+
+
+class ObservacaoEntrada(BaseModel):
+    """Observação escrita pela unidade de destino após o recebimento."""
+
+    observacao: str = Field(min_length=1, max_length=1000)
 
 
 class PrevencaoMensagemSaida(BaseModel):
@@ -28,6 +34,9 @@ class PrevencaoMensagemSaida(BaseModel):
     recebida: bool = False
     recebida_em: datetime | None = None
     recebida_por_nome: str | None = None
+    # Observação do recebimento e permissão de edição (calculada no router).
+    recebimento_observacao: str | None = None
+    pode_observar: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -56,4 +65,6 @@ class PrevencaoMensagemSaida(BaseModel):
             "recebida": dados.recebida,
             "recebida_em": dados.recebida_em,
             "recebida_por_nome": recebedor.nome if recebedor else None,
+            "recebimento_observacao": dados.recebimento_observacao,
+            "pode_observar": getattr(dados, "pode_observar", False),
         }

@@ -1,8 +1,10 @@
 "use strict";
+
 // ---- Chat de Prevenção ----
 // As fotos NUNCA são pedidas por URL direta: o JavaScript busca cada
 // imagem com o token no cabeçalho e cria um blob local. Quem não tem
 // permissão recebe 403 do servidor, mesmo montando o link na mão.
+
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/static/sw.js");
 }
@@ -87,6 +89,7 @@ botoesAba.forEach((botao) => {
 const campoCamera = document.getElementById("foto-camera");
 const campoGaleria = document.getElementById("foto-galeria");
 const previewFoto = document.getElementById("preview-foto");
+
 let fotoSelecionada = null; // arquivo escolhido (da câmera ou da galeria)
 let urlPreview = null; // URL do blob de pré-visualização, para liberar da memória
 
@@ -266,9 +269,94 @@ function criarBotaoConfirmar(m) {
   return botao;
 }
 
+// ---- Observação do recebimento ----
+// Aparece abaixo do status verde "Recebida". Editável só para a
+// unidade de destino (m.pode_observar vem do servidor, que também
+// valida o POST); para os demais, é somente leitura.
+function criarCaixaObservacao(m) {
+  const bloco = document.createElement("div");
+  bloco.className = "observacao-recebimento";
+
+  const titulo = document.createElement("label");
+  titulo.className = "observacao-titulo";
+  titulo.textContent = "Observação do recebimento";
+  bloco.appendChild(titulo);
+
+  const campo = document.createElement("textarea");
+  campo.className = "observacao-campo";
+  campo.maxLength = 1000;
+  campo.rows = 3;
+  campo.placeholder = "Escreva uma observação sobre o recebimento...";
+  campo.value = m.recebimento_observacao || "";
+  titulo.htmlFor = "observacao-" + m.id;
+  campo.id = "observacao-" + m.id;
+  bloco.appendChild(campo);
+
+  const botao = document.createElement("button");
+  botao.type = "button";
+  botao.className = "btn-salvar-observacao";
+  botao.textContent = m.recebimento_observacao
+    ? "Atualizar observação"
+    : "Salvar observação";
+  bloco.appendChild(botao);
+
+  const aviso = document.createElement("p");
+  aviso.className = "observacao-aviso";
+  bloco.appendChild(aviso);
+
+  botao.addEventListener("click", async () => {
+    const texto = campo.value.trim();
+    if (!texto) {
+      aviso.textContent = "Escreva a observação antes de salvar.";
+      aviso.className = "observacao-aviso erro";
+      return;
+    }
+    botao.disabled = true;
+    aviso.textContent = "Salvando...";
+    aviso.className = "observacao-aviso";
+    try {
+      const resposta = await fetch(
+        "/prevencao/mensagens/" + m.id + "/observacao",
+        {
+          method: "POST",
+          headers: Object.assign(
+            { "Content-Type": "application/json" },
+            cabecalhoAuthPrevencao()
+          ),
+          body: JSON.stringify({ observacao: texto }),
+        }
+      );
+      if (resposta.status === 401) {
+        window.location.href = "/static/index.html";
+        return;
+      }
+      if (!resposta.ok) {
+        const erro = await resposta.json().catch(() => ({}));
+        let detalhe = erro.detail;
+        if (Array.isArray(detalhe)) detalhe = "Observação inválida.";
+        aviso.textContent = detalhe || "Não foi possível salvar a observação.";
+        aviso.className = "observacao-aviso erro";
+        botao.disabled = false;
+        return;
+      }
+      aviso.textContent = "Observação salva!";
+      aviso.className = "observacao-aviso ok";
+      botao.textContent = "Atualizar observação";
+      botao.disabled = false;
+    } catch (erro) {
+      aviso.textContent = "Falha de conexão com o servidor.";
+      aviso.className = "observacao-aviso erro";
+      botao.disabled = false;
+    }
+  });
+
+  return bloco;
+}
+
 async function carregarMensagens() {
   const lista = document.getElementById("lista-prevencao");
   if (!lista) return;
+
   try {
     const resposta = await fetch("/prevencao/mensagens", {
       headers: cabecalhoAuthPrevencao(),
@@ -285,18 +373,23 @@ async function carregarMensagens() {
       mostrarMsgPrevencao("Erro ao carregar mensagens.", "erro");
       return;
     }
+
     const mensagens = await resposta.json();
     lista.textContent = "";
+
     if (!mensagens.length) {
       const p = document.createElement("p");
       p.textContent = "Nenhuma publicação ainda.";
       lista.appendChild(p);
       return;
     }
+
     const ehAdmin = localStorage.getItem("isAdmin") === "1";
+
     for (const m of mensagens) {
       const div = document.createElement("div");
       div.className = "publicacao";
+
       const meta = document.createElement("p");
       meta.className = "meta";
       meta.textContent =
@@ -305,6 +398,7 @@ async function carregarMensagens() {
 
       const ehMovimentacao =
         m.unidade_origem_id != null && m.unidade_destino_id != null;
+
       if (ehMovimentacao) {
         const rota = document.createElement("p");
         rota.className = "movimentacao-rota";
@@ -339,6 +433,26 @@ async function carregarMensagens() {
           status.textContent = "Aguardando recebimento";
         }
         div.appendChild(status);
+
+        // Observação: editável para a unidade de destino, leitura para os demais.
+        if (m.recebida) {
+          if (m.pode_observar) {
+            div.appendChild(criarCaixaObservacao(m));
+          } else if (m.recebimento_observacao) {
+            const bloco = document.createElement("div");
+            bloco.className = "observacao-recebimento somente-leitura";
+            const rotulo = document.createElement("p");
+            rotulo.className = "observacao-titulo";
+            rotulo.textContent = "Observação do recebimento";
+            const texto = document.createElement("p");
+            texto.className = "observacao-texto";
+            texto.textContent = m.recebimento_observacao;
+            bloco.appendChild(rotulo);
+            bloco.appendChild(texto);
+            div.appendChild(bloco);
+          }
+        }
+
         if (!m.recebida && !ehAdmin) {
           div.appendChild(criarBotaoConfirmar(m));
         }
@@ -357,6 +471,7 @@ const formPrevencao = document.getElementById("form-prevencao");
 if (formPrevencao) {
   formPrevencao.addEventListener("submit", async (evento) => {
     evento.preventDefault();
+
     const campoDescricao = document.getElementById("descricao-foto");
     if (!fotoSelecionada) {
       mostrarMsgPrevencao(
@@ -365,6 +480,7 @@ if (formPrevencao) {
       );
       return;
     }
+
     const ehMovimentacao = !!(checkboxMovimentacao && checkboxMovimentacao.checked);
     if (ehMovimentacao && (!selectDestino || !selectDestino.value)) {
       mostrarMsgPrevencao(
@@ -373,6 +489,7 @@ if (formPrevencao) {
       );
       return;
     }
+
     const dados = new FormData();
     dados.append("descricao", campoDescricao.value.trim());
     dados.append("foto", fotoSelecionada);
@@ -380,6 +497,7 @@ if (formPrevencao) {
     if (ehMovimentacao) {
       dados.append("unidade_destino_id", selectDestino.value);
     }
+
     mostrarMsgPrevencao("Enviando...", "");
     try {
       const resposta = await fetch("/prevencao/mensagens", {

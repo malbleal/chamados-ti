@@ -4,6 +4,7 @@
    azul royal #1621AD · azul vivo #3683FF · laranja #F68B1F
    branco #FFFCFC · marinho #0A2D65 · laranja escuro #BD5D0E
    ============================================================ */
+
 :root {
   --azul-royal: #1621ad;
   --azul-vivo: #3683ff;
@@ -11,8 +12,8 @@
   --laranja-escuro: #bd5d0e;
   --branco: #fffcfc;
   --marinho: #0a2d65;
-  --verde: #1e8e5a;          /* cor funcional: status resolvido */
-  --vermelho: #c0392b;       /* cor funcional: mensagens de erro */
+  --verde: #1e8e5a;      /* cor funcional: status resolvido */
+  --vermelho: #c0392b;   /* cor funcional: mensagens de erro */
   --sombra: 0 8px 24px rgba(4, 10, 60, 0.35);
 }
 
@@ -286,7 +287,6 @@ button.botao-link:hover { background: rgba(54, 131, 255, 0.1); }
   line-height: 1.45;
 }
 .mensagem strong { color: var(--azul-royal); }
-
 .evento {
   font-size: 0.8rem;
   color: #5a6b93;
@@ -376,7 +376,6 @@ button.botao-link:hover { background: rgba(54, 131, 255, 0.1); }
   margin: 8px 0;
   border-radius: 8px;
 }
-
 #preview-foto.oculto {
   display: none;
 }
@@ -403,11 +402,9 @@ button.botao-link:hover { background: rgba(54, 131, 255, 0.1); }
   padding: 16px;
   cursor: zoom-out;
 }
-
 #overlay-foto.aberto {
   display: flex;
 }
-
 #overlay-foto img {
   max-width: 100%;
   max-height: 100%;
@@ -493,25 +490,20 @@ button.botao-link:hover { background: rgba(54, 131, 255, 0.1); }
   gap: 8px;
   margin: 10px 0;
 }
-
 .movimentacao-rota {
   font-weight: 600;
   margin: 4px 0;
 }
-
 .movimentacao-status {
   font-size: 0.9em;
   margin: 4px 0;
 }
-
 .movimentacao-status.recebida {
   color: #1a7f37;
 }
-
 .movimentacao-status.aguardando {
   color: #b45309;
 }
-
 .btn-confirmar-recebimento {
   margin-top: 6px;
 }
@@ -522,7 +514,6 @@ button.botao-link:hover { background: rgba(54, 131, 255, 0.1); }
   gap: 8px;
   margin-bottom: 16px;
 }
-
 .aba-prevencao {
   flex: 1;
   padding: 10px 12px;
@@ -533,17 +524,14 @@ button.botao-link:hover { background: rgba(54, 131, 255, 0.1); }
   font-weight: 600;
   cursor: pointer;
 }
-
 .aba-prevencao.ativa {
   background: #3683ff;
   border-color: #3683ff;
   color: #ffffff;
 }
-
 .aba-conteudo {
   display: none;
 }
-
 .aba-conteudo.ativa {
   display: block;
 }
@@ -561,6 +549,7 @@ button.botao-link:hover { background: rgba(54, 131, 255, 0.1); }
 .lista > h3 {
   text-shadow: 0 1px 3px rgba(4, 10, 60, 0.45);
 }
+
 /* Mensagens de sucesso/erro sobre o azul (não afeta formulários de fundo claro) */
 .lista > .msg.ok,
 .lista > form:not(#form-novo-usuario) .msg.ok {
@@ -570,3 +559,52 @@ button.botao-link:hover { background: rgba(54, 131, 255, 0.1); }
 .lista > form:not(#form-novo-usuario) .msg.erro {
   color: #ffc2b8;
 }
+
+/* ---- Observação do recebimento (Prevenção) ---- */
+/* Fica dentro de .publicacao (fundo branco): texto escuro. */
+.publicacao .observacao-recebimento {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-left: 4px solid var(--verde);
+  border-radius: 0 8px 8px 0;
+  background: rgba(30, 142, 90, 0.08);
+}
+.publicacao .observacao-titulo {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--marinho);
+}
+.publicacao .observacao-campo {
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  color: var(--marinho);
+  background: #fff;
+}
+.publicacao .btn-salvar-observacao {
+  margin-top: 8px;
+  width: auto;
+  background: var(--verde);
+  color: var(--branco);
+}
+.publicacao .btn-salvar-observacao:hover { background: #17724a; }
+.publicacao .btn-salvar-observacao:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.publicacao .observacao-texto {
+  margin: 0;
+  white-space: pre-wrap;
+  color: var(--marinho);
+  line-height: 1.45;
+}
+.publicacao .observacao-aviso {
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+  min-height: 1em;
+  color: var(--marinho);
+}
+.publicacao .observacao-aviso.ok { color: var(--verde); font-weight: 600; }
+.publicacao .observacao-aviso.erro { color: var(--vermelho); font-weight: 600; }

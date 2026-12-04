@@ -1,4 +1,4 @@
-﻿const CACHE = "chamados-v30";
+﻿const CACHE = "chamados-v31";
 const PRECACHE = [
   "/", "/static/index.html", "/static/chamados.html", "/static/prevencao.html",
   "/static/admin.html", "/static/trocar-senha.html",
@@ -8,6 +8,7 @@ const PRECACHE = [
   "/static/img/LOGO_REDONDO.png", "/static/img/MSCT_JOINHA.png",
   "/static/img/Favicon_Raimundinho.png"
 ];
+
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
@@ -16,6 +17,7 @@ self.addEventListener("install", (event) => {
     )
   );
 });
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
@@ -26,6 +28,7 @@ self.addEventListener("activate", (event) => {
       .then(() => self.clients.claim())
   );
 });
+
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
