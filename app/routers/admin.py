@@ -1,6 +1,5 @@
 # app/routers/admin.py
 """Rotas administrativas: configuração (chave -> valor), gestão de usuários e métricas."""
-
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -92,8 +91,16 @@ def listar_usuarios(
     admin: Usuario = Depends(exigir_admin),
     sessao: Session = Depends(obter_sessao),
 ) -> list[dict]:
-    """Lista todos os usuários (ativos e inativos) para gestão de perfis."""
-    usuarios = list(sessao.scalars(select(Usuario).order_by(Usuario.nome)))
+    """Lista todos os usuários (ativos e inativos) para gestão de perfis.
+
+    Ordem: não-admins primeiro e administradores SEMPRE por último;
+    dentro de cada grupo, ordem alfabética por nome.
+    """
+    usuarios = list(
+        sessao.scalars(
+            select(Usuario).order_by(Usuario.is_admin, Usuario.nome)
+        )
+    )
     return [
         {
             "id": u.id,
@@ -358,8 +365,6 @@ def resetar_senha_usuario(
 
 
 # ---- Métricas mensais (abertos e resolvidos por mês) ----
-
-
 @router.get("/metricas")
 def metricas_mensais(
     ano: int | None = None,
