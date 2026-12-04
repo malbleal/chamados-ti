@@ -547,7 +547,7 @@ if (formPrevencao) {
 
     if (!fotoSelecionada) {
       mostrarMsgPrevencao(
-        "Tire uma foto ou escolha uma da galeria antes de publicar.",
+        "Tire uma foto antes de publicar.",
         "erro"
       );
       return;
